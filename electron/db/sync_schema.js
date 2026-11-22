@@ -164,6 +164,56 @@ const INFRASTRUCTURE = `
     device_id   TEXT,
     granted_at  TEXT DEFAULT CURRENT_TIMESTAMP
   );
+
+  -- Which incoming entries this database has already applied.
+  --
+  -- The journal says what THIS machine did. This says what was done TO it, and
+  -- it exists because a batch can be applied and then the acknowledgement lost
+  -- — the connection drops between writing the rows and saving the cursor —
+  -- after which the same batch arrives again. Without this, a payment applied
+  -- just before the drop is applied a second time.
+  --
+  -- Keyed on the entry's own uid, and separately on the idempotency key, so a
+  -- financial act is refused twice over: once as "I have seen this entry" and
+  -- once as "I have seen this payment", which catches the case where the same
+  -- payment is re-journalled under a new entry id.
+  CREATE TABLE IF NOT EXISTS sync_applied (
+    entry_uid       TEXT PRIMARY KEY,
+    idempotency_key TEXT,
+    table_name      TEXT,
+    record_uid      TEXT,
+    outcome         TEXT,              -- applied | noop | conflict | refused
+    applied_at      TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_applied_idem
+    ON sync_applied(idempotency_key) WHERE idempotency_key IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_applied_record ON sync_applied(record_uid);
+
+  -- Entries received from the cloud and not yet applied.
+  --
+  -- The download cursor may only advance past work that is DURABLE here, and
+  -- "applied" is not the same as "durable": an entry can arrive before the row
+  -- it depends on and have to wait, and an entry that waits cannot be the
+  -- reason the cursor stops moving — otherwise one unresolvable entry stalls
+  -- the school's whole download forever.
+  --
+  -- So receiving and applying are two steps. A pull writes entries here and
+  -- advances the cursor; a drain applies them in order and deletes what it
+  -- settled. An interrupted sync resumes from the inbox without asking the
+  -- cloud for anything again.
+  CREATE TABLE IF NOT EXISTS sync_inbox (
+    entry_uid    TEXT PRIMARY KEY,
+    record_uid   TEXT,
+    table_name   TEXT,
+    op           TEXT,
+    payload_json TEXT NOT NULL,       -- the whole wire entry, verbatim
+    happened_at  TEXT,
+    received_at  TEXT DEFAULT CURRENT_TIMESTAMP,
+    attempts     INTEGER DEFAULT 0,
+    last_status  TEXT,
+    last_reason  TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_inbox_order ON sync_inbox(happened_at);
 `;
 
 // One table's worth of identity + journalling.

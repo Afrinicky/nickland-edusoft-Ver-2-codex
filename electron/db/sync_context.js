@@ -64,8 +64,19 @@ function deviceId(db, { kind = 'desktop', label = null } = {}) {
  * once per write. Never throws — a failure to stamp must not fail the work
  * being stamped, and an unattributed entry is recoverable where a refused
  * payment is not.
+ *
+ * `device` overrides this installation's own id, and exists for exactly one
+ * caller: the sync engine applying work that came from somewhere else. The
+ * entries it produces must say which machine the change CAME FROM rather than
+ * which machine wrote it down, because that is what stops the cloud handing a
+ * desktop its own change straight back — and what lets a second desktop be
+ * told about the first one's morning. See server/sync/engine.js.
+ *
+ * `device: false` means explicitly unknown, and writes NULL. It is not the
+ * same as omitting it, which means "this machine": an entry that arrived
+ * without an origin must not be recorded as having been made here.
  */
-function stamp(db, { userId = null, source = null, txnId = null } = {}) {
+function stamp(db, { userId = null, source = null, txnId = null, device = null } = {}) {
   try {
     db.prepare(`
       INSERT INTO sync_context (id, device_id, user_id, txn_id, source)
@@ -75,7 +86,8 @@ function stamp(db, { userId = null, source = null, txnId = null } = {}) {
         user_id   = excluded.user_id,
         txn_id    = excluded.txn_id,
         source    = excluded.source
-    `).run(deviceId(db), userId == null ? null : Number(userId), txnId, source);
+    `).run(device === false ? null : (device || deviceId(db)),
+           userId == null ? null : Number(userId), txnId, source);
     return true;
   } catch (_) { return false; }
 }

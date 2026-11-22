@@ -2289,6 +2289,46 @@ function runMigrations(db) {
   });
 }
 
+/**
+ * The rows every school starts with, given the identity they have everywhere
+ * else. Runs AFTER seedDefaults — it has nothing to rename until the rows
+ * exist — which is why it is a separate step rather than part of the migration
+ * above. See db/seed_identity.js for what goes wrong without it: the desktop's
+ * Primary 1 and the cloud's Primary 1 are two different classes, every pupil
+ * references one the other has never heard of, and nothing syncs.
+ */
+function settleSeedIdentity(db, { firstRun = false } = {}) {
+  try {
+    const seed = require('./seed_identity');
+    const report = seed.applySeedIdentity(db);
+    // On a database being created, EVERY journal entry is the seed and the
+    // migration — no request has been served and nobody has typed anything —
+    // so the whole journal is settled at once. That is both exact and the only
+    // way to catch the entries written before this pass renamed their rows: an
+    // insert journalled under the old random uid cannot be matched by the new
+    // derived one.
+    //
+    // On every later run the precise rule applies instead, matching a row's
+    // derived identity, so a class the school added itself is never mistaken
+    // for one that came out of the seed and is never withheld from the cloud.
+    report.journal_settled = firstRun
+      ? (() => {
+        try {
+          return db.prepare("UPDATE sync_journal SET pushed_at = datetime('now') WHERE pushed_at IS NULL")
+            .run().changes || 0;
+        } catch (_) { return 0; }
+      })()
+      : seed.settleSeedJournal(db);
+    for (const note of report.skipped.slice(0, 20)) {
+      try {
+        db.prepare(`INSERT INTO system_log (level, source, message, detail)
+                    VALUES ('warn', 'seed-identity', 'A seeded row kept its own identity', ?)`).run(note);
+      } catch (_) { /* best effort */ }
+    }
+    return report;
+  } catch (_) { return null; }
+}
+
 function initDatabase(userDataPath, getResourcePath) {
   const Database = require('better-sqlite3');
   const dbPath = path.join(userDataPath, 'nickland-edusoft.db');
@@ -2297,6 +2337,7 @@ function initDatabase(userDataPath, getResourcePath) {
   db.exec(SCHEMA);
   runMigrations(db);
   seedDefaults(db);
+  settleSeedIdentity(db, { firstRun: isFirstRun });
   // Repair the finance ledger against the source-of-truth payment tables so
   // historically-collected money (before the posting fixes) shows up correctly.
   try {
@@ -2316,4 +2357,4 @@ function initDatabase(userDataPath, getResourcePath) {
 // that looks like a real one — designations and their permission defaults
 // included. Without it every account came out with a null designation, which
 // is not a state the app ever ships.
-module.exports = { initDatabase, runMigrations, SCHEMA, seedDefaults };
+module.exports = { initDatabase, runMigrations, SCHEMA, seedDefaults, settleSeedIdentity };

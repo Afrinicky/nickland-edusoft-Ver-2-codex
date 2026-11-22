@@ -1,0 +1,476 @@
+// Nickland Edusoft — two-way synchronisation, proved against two databases.
+// Copyright © 2026 Nickland Sales. All rights reserved.
+//
+// Phase 2 built a journal with nothing reading it. This exercises the thing
+// that reads it, and it does so the only way worth doing: by standing up TWO
+// real databases — one playing the cloud, one playing a school's PC — wiring
+// the engine's transport between them, and then doing to them the things that
+// actually happen to a school.
+//
+// Each section below is one line of the brief:
+//
+//   identity          every foreign key among the synced tables is translatable
+//   upload            a morning's offline work reaches the cloud
+//   references        a payment lands against the RIGHT pupil, not pupil 41
+//   dependencies      an entry that arrives early waits instead of breaking
+//   idempotency       the same batch twice does not take the money twice
+//   interruption      a sync cut in half resumes without loss
+//   simultaneous      two machines editing one field, per-module authority
+//   tombstones        a deletion crosses, and what was deleted is recoverable
+//   echo              the cloud's own change is not posted back to it forever
+//   offline           a school with no connection keeps working and loses none
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 22 || (major === 22 && minor < 5)) {
+  console.error(`These tests need Node >= 22.5 for node:sqlite (running ${process.versions.node}).`);
+  process.exit(1);
+}
+
+const { DatabaseSync } = require('node:sqlite');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const { SCHEMA, runMigrations, seedDefaults, settleSeedIdentity } = require(path.join(ROOT, 'electron/db/database.js'));
+const { SYNCED, isFinancial } = require(path.join(ROOT, 'electron/db/sync_tables.js'));
+const { applySyncSchema } = require(path.join(ROOT, 'electron/db/sync_schema.js'));
+const authority = require(path.join(ROOT, 'electron/db/authority.js'));
+const syncContext = require(path.join(ROOT, 'electron/db/sync_context.js'));
+const journal = require(path.join(ROOT, 'electron/db/journal.js'));
+const engine = require(path.join(ROOT, 'electron/server/sync/engine.js'));
+const wire = require(path.join(ROOT, 'electron/server/sync/wire.js'));
+
+let pass = 0, fail = 0;
+const ck = (n, c, extra) => {
+  c ? pass++ : fail++;
+  console.log((c ? '✓ ' : '✗ ') + n + (extra !== undefined ? '  ' + extra : ''));
+};
+
+function makeDb(kind) {
+  const db = new DatabaseSync(':memory:');
+  db.transaction = (fn) => (...a) => {
+    db.exec('BEGIN');
+    try { const r = fn(...a); db.exec('COMMIT'); return r; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  };
+  db.exec(SCHEMA);
+  runMigrations(db);
+  seedDefaults(db);
+  // The same three steps initDatabase takes, in the same order, including the
+  // one that gives the seeded rows the identity they have on every other
+  // machine. A test that skipped it would be testing a database no school has.
+  settleSeedIdentity(db, { firstRun: true });
+  applySyncSchema(db);
+  syncContext.deviceId(db, { kind, label: kind });
+  return db;
+}
+
+// The transport. Two function calls where the real thing has HTTPS, and
+// deliberately nothing more: the engine's steps are the same whether the other
+// end is Cloudflare or the office PC on the LAN.
+function link(cloud, desktopDevice) {
+  return {
+    post: async (entries) => engine.accept(cloud, entries, { side: 'cloud', device: desktopDevice }),
+    get: async (since) => engine.serve(cloud, { since, device: desktopDevice }),
+  };
+}
+
+(async function main() {
+
+const desktop = makeDb('desktop');
+const cloud = makeDb('cloud');
+const DESK_DEVICE = syncContext.deviceId(desktop);
+const CLOUD_DEVICE = syncContext.deviceId(cloud);
+const transport = link(cloud, DESK_DEVICE);
+
+// ── identity: the property the whole design rests on ────────────────────────
+console.log('\n── every reference is translatable ──');
+{
+  const synced = new Set(SYNCED);
+  const offSet = [], notId = [];
+  let edges = 0;
+  for (const t of SYNCED) {
+    let fks = [];
+    try { fks = desktop.prepare(`SELECT * FROM pragma_foreign_key_list('${t}')`).all(); } catch (_) { continue; }
+    for (const f of fks) {
+      edges++;
+      if (!synced.has(f.table)) offSet.push(`${t}.${f.from} -> ${f.table}`);
+      if (f.to && f.to !== 'id') notId.push(`${t}.${f.from} -> ${f.table}.${f.to}`);
+    }
+  }
+  // If either of these ever fails, wire.js is shipping a raw integer across
+  // machines and a record is about to be filed against the wrong person. That
+  // is why it is asserted rather than assumed.
+  ck(`all ${edges} references among the synced tables stay inside the synced set`,
+    offSet.length === 0, offSet.slice(0, 3).join('; '));
+  ck('...and every one points at a primary key, so a uid can stand in for it',
+    notId.length === 0, notId.slice(0, 3).join('; '));
+
+  ck('every synced table has a declared conflict authority',
+    Object.keys(authority.map()).length === SYNCED.length);
+  const verdicts = new Set(Object.values(authority.map()));
+  ck('...and only the three the engine knows how to act on',
+    [...verdicts].every(v => ['cloud', 'entered', 'append'].includes(v)), [...verdicts].join(','));
+  ck('money is never settled field by field — a payment is a row, not an edit',
+    [...authority.APPEND_ONLY].includes('payments')
+    && authority.authorityFor('payments') === 'append');
+  ck('a register marked offline is the teacher\'s own work, not the cloud\'s opinion',
+    authority.authorityFor('student_attendance') === 'entered');
+  ck('a fee bill has one answer, and the cloud holds it',
+    authority.authorityFor('student_bills') === 'cloud');
+  ck('an unclassified synced table falls to the cloud, never to "last writer wins"',
+    authority.authorityFor('a_table_nobody_wrote_down') === 'cloud');
+}
+
+// ── a morning's work, uploaded ──────────────────────────────────────────────
+console.log('\n── a morning offline, then a connection ──');
+let akosuaUid, paymentUid;
+{
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, gender, status)
+                   VALUES ('Mensah', 'Akosua', 'ADM-2026-001', 1, 'Female', 'active')`).run();
+  const akosua = desktop.prepare("SELECT id, record_uid FROM students WHERE index_number = 'ADM-2026-001'").get();
+  akosuaUid = akosua.record_uid;
+  ck('a pupil admitted offline is given a record_uid by the machine that made her',
+    !!akosuaUid);
+
+  desktop.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id)
+                   VALUES (?, 450, '2026-01-14', 'Cash', 'RCT-4001', 1)`).run(akosua.id);
+  paymentUid = desktop.prepare("SELECT record_uid FROM payments WHERE receipt_number = 'RCT-4001'").get().record_uid;
+
+  const pending = journal.pendingCount(desktop);
+  ck('both writes are in the journal, waiting', pending >= 2, `${pending} entries`);
+
+  const entry = wire.encode(desktop, journal.pending(desktop).find(e => e.table_name === 'payments'));
+  ck('the payment goes on the wire naming the pupil by uid, not by integer 1',
+    entry.refs.student_id && entry.refs.student_id.uid === akosuaUid,
+    JSON.stringify(entry.refs.student_id));
+
+  const up = await engine.upload(desktop, transport.post);
+  ck('the connection comes back and the morning uploads', up.ok && up.pushed >= 2,
+    `pushed ${up.pushed} of ${up.offered}`);
+  ck('...and nothing is left owing', journal.pendingCount(desktop) === 0);
+}
+
+// ── the reference actually resolved ─────────────────────────────────────────
+console.log('\n── the payment landed against the right child ──');
+{
+  // The cloud's pupil numbering is its own: it has a seeded database of its
+  // own and Akosua is not integer 1 there. This is the failure the uid
+  // translation exists to prevent, so it is asserted on the VALUE, not on the
+  // row having arrived.
+  const herThere = cloud.prepare('SELECT id, first_name, surname FROM students WHERE record_uid = ?').get(akosuaUid);
+  ck('the pupil arrived', herThere && herThere.first_name === 'Akosua' && herThere.surname === 'Mensah');
+
+  const pay = cloud.prepare('SELECT * FROM payments WHERE record_uid = ?').get(paymentUid);
+  ck('the payment arrived', !!pay && Number(pay.amount) === 450);
+  ck('...filed against Akosua as the CLOUD numbers her',
+    pay && herThere && pay.student_id === herThere.id,
+    pay ? `payment.student_id=${pay.student_id}, her cloud id=${herThere && herThere.id}` : '');
+}
+
+// ── dependency order ────────────────────────────────────────────────────────
+console.log('\n── an entry that arrives before what it depends on ──');
+{
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status)
+                   VALUES ('Boateng', 'Kwame', 'ADM-2026-002', 1, 'active')`).run();
+  const kwame = desktop.prepare("SELECT id, record_uid FROM students WHERE index_number = 'ADM-2026-002'").get();
+  desktop.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id)
+                   VALUES (?, 200, '2026-01-15', 'Cash', 'RCT-4002', 1)`).run(kwame.id);
+
+  const batch = journal.pending(desktop).map(r => wire.encode(desktop, r));
+  const pupil = batch.find(e => e.table === 'students');
+  const payment = batch.find(e => e.table === 'payments');
+
+  // Deliver them backwards — which is what a batch cut in the wrong place
+  // does. Applying the payment here would file 200 cedis against nobody.
+  const first = engine.accept(cloud, [payment], { side: 'cloud', device: DESK_DEVICE });
+  ck('the payment is NOT applied, and NOT thrown away',
+    first.deferred.includes(payment.entry_uid) && !first.accepted.includes(payment.entry_uid));
+  ck('...and the cloud has no orphaned payment',
+    !cloud.prepare('SELECT 1 FROM payments WHERE record_uid = ?').get(payment.record_uid));
+
+  const second = engine.accept(cloud, [pupil], { side: 'cloud', device: DESK_DEVICE });
+  ck('the pupil arrives and is applied', second.accepted.includes(pupil.entry_uid));
+  // The deferred payment is still in the inbox, and that same drain reaches it.
+  const landed = cloud.prepare('SELECT p.amount, s.first_name FROM payments p JOIN students s ON s.id = p.student_id WHERE p.record_uid = ?')
+    .get(payment.record_uid);
+  ck('...and the payment that was waiting applies itself, to the right boy',
+    landed && Number(landed.amount) === 200 && landed.first_name === 'Kwame',
+    JSON.stringify(landed));
+
+  await engine.upload(desktop, transport.post);
+}
+
+// ── idempotency ─────────────────────────────────────────────────────────────
+console.log('\n── the same batch twice ──');
+{
+  const before = cloud.prepare("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM payments").get();
+
+  // Exactly what a dropped acknowledgement causes: the desktop never heard
+  // "accepted", so it offers the whole morning again.
+  const replay = [
+    wire.encode(desktop, desktop.prepare('SELECT * FROM sync_journal WHERE record_uid = ? AND table_name = ?')
+      .get(paymentUid, 'payments')),
+  ];
+  const again = engine.accept(cloud, replay, { side: 'cloud', device: DESK_DEVICE });
+  const after = cloud.prepare("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM payments").get();
+
+  ck('the cloud takes the entry without complaint', again.ok && again.accepted.length === 1);
+  ck('...and the school has not been paid twice',
+    after.c === before.c && Number(after.s) === Number(before.s),
+    `${before.c} payments / ${before.s} before, ${after.c} / ${after.s} after`);
+
+  const ledger = cloud.prepare('SELECT outcome FROM sync_applied WHERE record_uid = ?').get(paymentUid);
+  ck('...because it remembered applying it the first time', !!ledger);
+
+  // The sharper version: the SAME payment re-journalled under a NEW entry id,
+  // which is what a machine restored from a backup does. The entry id cannot
+  // catch that; the derived idempotency key can.
+  const original = desktop.prepare('SELECT * FROM sync_journal WHERE record_uid = ? AND table_name = ?')
+    .get(paymentUid, 'payments');
+  ck('a financial entry carries a derived idempotency key', !!original.idempotency_key,
+    String(original.idempotency_key).slice(0, 12));
+  const reborn = wire.encode(desktop, { ...original, entry_uid: 'a-brand-new-entry-id', record_uid: akosuaUid + '-x' });
+  reborn.record_uid = paymentUid + '-restored';
+  const third = engine.accept(cloud, [reborn], { side: 'cloud', device: DESK_DEVICE });
+  const final = cloud.prepare("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM payments").get();
+  ck('...so the same payment under a new entry id is still not taken twice',
+    final.c === before.c && Number(final.s) === Number(before.s),
+    `${final.c} payments / ${final.s}`);
+  ck('...and the duplicate is recorded as seen, not silently dropped',
+    third.accepted.length === 1);
+}
+
+// ── simultaneous edits ──────────────────────────────────────────────────────
+console.log('\n── two machines editing the same thing ──');
+{
+  // A fee bill: cloud-authoritative, because a bill cannot have two answers.
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  const herThere = cloud.prepare('SELECT id FROM students WHERE record_uid = ?').get(akosuaUid);
+  cloud.prepare(`INSERT INTO student_bills (student_id, term_id, total_billed, total_paid, balance, status)
+                 VALUES (?, 1, 1000, 0, 1000, 'unpaid')`).run(herThere.id);
+  const billUid = cloud.prepare('SELECT record_uid FROM student_bills WHERE student_id = ? AND term_id = 1')
+    .get(herThere.id).record_uid;
+
+  let down = await engine.download(desktop, transport.get, { side: 'desktop' });
+  ck('the bill the office raised online reaches the desktop', down.ok
+    && !!desktop.prepare('SELECT 1 FROM student_bills WHERE record_uid = ?').get(billUid),
+    `received ${down.received}`);
+
+  // Now both sides change the same field, neither having seen the other.
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare('UPDATE student_bills SET total_billed = 1200 WHERE record_uid = ?').run(billUid);
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  cloud.prepare('UPDATE student_bills SET total_billed = 1500 WHERE record_uid = ?').run(billUid);
+
+  const up = await engine.upload(desktop, transport.post);
+  ck('the desktop offers its edit and the cloud takes the entry', up.ok && up.pushed >= 1);
+  ck('...but the bill keeps the cloud\'s figure, because a bill has one ledger',
+    Number(cloud.prepare('SELECT total_billed FROM student_bills WHERE record_uid = ?').get(billUid).total_billed) === 1500);
+  const conflict = cloud.prepare(`SELECT * FROM sync_conflicts WHERE entity_type = 'student_bills' AND field = 'total_billed'`).get();
+  ck('...and the figure that lost is written down, not lost',
+    conflict && Number(conflict.cloud_value || conflict.local_value) === 1200,
+    conflict ? `local=${conflict.local_value} cloud=${conflict.cloud_value}` : 'no conflict recorded');
+
+  // The desktop then hears the cloud's answer and takes it, because for this
+  // table the cloud is authoritative in BOTH directions.
+  down = await engine.download(desktop, transport.get, { side: 'desktop' });
+  ck('the desktop is then corrected to the cloud\'s figure',
+    Number(desktop.prepare('SELECT total_billed FROM student_bills WHERE record_uid = ?').get(billUid).total_billed) === 1500,
+    `applied ${JSON.stringify(down.applied && down.applied.applied)}`);
+  ck('...and its own figure is on its own conflict list too',
+    !!desktop.prepare(`SELECT 1 FROM sync_conflicts WHERE entity_type = 'student_bills'`).get());
+}
+
+console.log('\n── the other authority: a teacher\'s own work ──');
+{
+  // A register. Marked in a classroom, offline. The cloud's opinion does not
+  // overwrite it — the receiver keeps what was entered where it was entered,
+  // and the other value is recorded.
+  const her = desktop.prepare('SELECT id FROM students WHERE record_uid = ?').get(akosuaUid);
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare(`INSERT INTO student_attendance (student_id, date, status, term_id)
+                   VALUES (?, '2026-01-20', 'present', 1)`).run(her.id);
+  const markUid = desktop.prepare("SELECT record_uid FROM student_attendance WHERE date = '2026-01-20'").get().record_uid;
+  await engine.upload(desktop, transport.post);
+  await engine.download(desktop, transport.get, { side: 'desktop' });
+
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  cloud.prepare("UPDATE student_attendance SET status = 'absent' WHERE record_uid = ?").run(markUid);
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare("UPDATE student_attendance SET status = 'late' WHERE record_uid = ?").run(markUid);
+
+  await engine.download(desktop, transport.get, { side: 'desktop' });
+  const mine = desktop.prepare('SELECT status FROM student_attendance WHERE record_uid = ?').get(markUid);
+  ck('the mark made here is not overwritten by the one made elsewhere',
+    mine.status === 'late', mine.status);
+  ck('...and what arrived is on the conflict list for somebody to look at',
+    !!desktop.prepare(`SELECT 1 FROM sync_conflicts WHERE entity_type = 'student_attendance' AND field = 'status'`).get());
+}
+
+// ── tombstones ──────────────────────────────────────────────────────────────
+console.log('\n── a deletion crosses, and is recoverable ──');
+{
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare(`INSERT INTO announcements (title, body, audience, created_by)
+                   VALUES ('Sports day', 'Friday', 'all', 1)`).run();
+  const annUid = desktop.prepare("SELECT record_uid FROM announcements WHERE title = 'Sports day'").get().record_uid;
+  await engine.upload(desktop, transport.post);
+  ck('an announcement reaches the cloud',
+    !!cloud.prepare('SELECT 1 FROM announcements WHERE record_uid = ?').get(annUid));
+
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare('DELETE FROM announcements WHERE record_uid = ?').run(annUid);
+  await engine.upload(desktop, transport.post);
+  ck('...and the deletion crosses too',
+    !cloud.prepare('SELECT 1 FROM announcements WHERE record_uid = ?').get(annUid));
+  const trace = cloud.prepare(`SELECT local_value FROM sync_conflicts WHERE change_type = 'sync:delete' AND entity_type = 'announcements'`).get();
+  ck('...with what it held recorded, so a deletion is answerable for',
+    trace && String(trace.local_value).includes('Sports day'));
+}
+
+// ── the echo ────────────────────────────────────────────────────────────────
+console.log('\n── the cloud\'s own change is not sent back to it ──');
+{
+  const owing = journal.pendingCount(desktop);
+  ck('after applying everything the cloud sent, the desktop owes it nothing',
+    owing === 0, `${owing} entries pending`);
+
+  // But those entries ARE in the journal, because they are this machine's
+  // record of what it was told. Audit trail and upload queue are not the same
+  // thing, and conflating them is what makes the echo invisible.
+  const kept = desktop.prepare("SELECT COUNT(*) c FROM sync_journal WHERE source = 'sync'").get().c;
+  ck('...although it kept them, attributed to the machine they came from',
+    kept > 0, `${kept} entries`);
+  const attributed = desktop.prepare(
+    "SELECT device_id FROM sync_journal WHERE source = 'sync' AND table_name = 'student_bills' LIMIT 1").get();
+  ck('...which is the machine the change came from, not this one',
+    attributed && attributed.device_id === CLOUD_DEVICE, attributed && attributed.device_id);
+  // An entry that arrived with no stated origin is recorded as having none.
+  // Claiming it was made here would put this machine's name on somebody
+  // else's work, which is worse than admitting the record does not say.
+  const unattributed = desktop.prepare(
+    "SELECT COUNT(*) c FROM sync_journal WHERE source = 'sync' AND device_id IS NULL").get();
+  ck('...and one that arrived without an origin is not credited to this machine',
+    unattributed.c > 0, `${unattributed.c} entries`);
+
+  // And the reason to attribute rather than filter: a SECOND desktop in the
+  // same school must be told about the first one's morning. Paged, the way
+  // download() pages, because one school's history is more than one page.
+  const collect = (device) => {
+    const all = []; let since = '0';
+    for (let i = 0; i < 20; i++) {
+      const page = engine.serve(cloud, { since, device });
+      all.push(...page.entries);
+      if (!page.entries.length || page.cursor === since) break;
+      since = page.cursor;
+    }
+    return all;
+  };
+  const second = collect('some-other-office-pc');
+  ck('a second machine in the school is told about the first one\'s work',
+    second.some(e => e.table === 'payments'), `${second.length} entries`);
+  const back = collect(DESK_DEVICE);
+  ck('...while the machine that made it is not told its own news',
+    !back.some(e => e.device_id === DESK_DEVICE), `${back.length} entries`);
+}
+
+// ── interruption ────────────────────────────────────────────────────────────
+console.log('\n── a sync cut in half ──');
+{
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  for (let i = 0; i < 5; i++) {
+    cloud.prepare(`INSERT INTO announcements (title, body, audience, created_by)
+                   VALUES (?, 'notice', 'all', 1)`).run(`Notice ${i}`);
+  }
+
+  // The connection dies after the entries are received but before they are
+  // applied. This is the moment the design is built around: the cursor has
+  // moved, so they will not be sent again, which means they had better still
+  // be here.
+  const page = engine.serve(cloud, { since: engine.cursor(desktop, 'download'), device: DESK_DEVICE });
+  engine.receive(desktop, page.entries);
+  engine.setCursor(desktop, 'download', page.cursor);
+
+  const waiting = desktop.prepare('SELECT COUNT(*) c FROM sync_inbox').get().c;
+  ck('entries received but not yet applied are on disk, not in memory',
+    waiting >= 5, `${waiting} waiting`);
+
+  // Now the school's PC is switched off and on again. Nothing is re-fetched.
+  const report = engine.drain(desktop, { side: 'desktop' });
+  ck('on restart they apply from the inbox, with nothing re-fetched',
+    report.applied >= 5, JSON.stringify(report));
+  ck('...and all five notices are here',
+    desktop.prepare("SELECT COUNT(*) c FROM announcements WHERE body = 'notice'").get().c === 5);
+  ck('...and the inbox is empty again',
+    desktop.prepare('SELECT COUNT(*) c FROM sync_inbox').get().c === 0);
+
+  // A second drain of the same inbox content must change nothing — the proof
+  // that the drain itself is replayable, not just the transport.
+  engine.receive(desktop, page.entries);
+  engine.drain(desktop, { side: 'desktop' });
+  ck('replaying the whole inbox does not duplicate a single row',
+    desktop.prepare("SELECT COUNT(*) c FROM announcements WHERE body = 'notice'").get().c === 5);
+}
+
+// ── offline, then online ────────────────────────────────────────────────────
+console.log('\n── a school with no internet at all ──');
+{
+  // The transport simply fails. Every requirement about offline operation comes
+  // down to this: the work happens, the journal keeps it, and nothing is lost.
+  const dead = {
+    post: async () => { throw new Error('ENOTFOUND cloud.edusoft.gh'); },
+    get: async () => { throw new Error('ENOTFOUND cloud.edusoft.gh'); },
+  };
+
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  for (let i = 0; i < 12; i++) {
+    desktop.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status)
+                     VALUES ('Offline', ?, ?, 1, 'active')`).run(`Pupil ${i}`, `ADM-OFF-${i}`);
+  }
+  const result = await engine.cycle(desktop, { post: dead.post, get: dead.get });
+  ck('a sync with no connection fails without throwing', result.ok === false);
+  ck('...the twelve admissions are still in the database',
+    desktop.prepare("SELECT COUNT(*) c FROM students WHERE index_number LIKE 'ADM-OFF-%'").get().c === 12);
+  ck('...and all twelve are still owed to the cloud',
+    journal.pendingCount(desktop) >= 12, `${journal.pendingCount(desktop)} pending`);
+
+  const s = engine.status(desktop);
+  ck('the sync screen can say how far behind the school is', s.pending_upload >= 12);
+
+  // The connection comes back.
+  const back = await engine.cycle(desktop, transport);
+  ck('when the connection returns everything goes up', back.upload.ok
+    && journal.pendingCount(desktop) === 0, `pushed ${back.upload.pushed}`);
+  ck('...and the cloud has all twelve',
+    cloud.prepare("SELECT COUNT(*) c FROM students WHERE index_number LIKE 'ADM-OFF-%'").get().c === 12);
+}
+
+// ── what cannot be asked of the engine ──────────────────────────────────────
+console.log('\n── things it must refuse ──');
+{
+  const refused = engine.accept(cloud, [{
+    entry_uid: 'x1', record_uid: 'r1', table: 'api_tokens', op: 'insert',
+    after: { token_hash: 'stolen', device_name: 'mine', subject_type: 'staff' }, refs: {},
+  }], { side: 'cloud', device: DESK_DEVICE });
+  ck('a device credential cannot be synced, whatever asks',
+    !cloud.prepare("SELECT 1 FROM api_tokens WHERE device_name = 'mine'").get());
+  ck('...and the refusal is reported rather than the entry being retried forever',
+    refused.accepted.includes('x1') || refused.refused.includes('x1'));
+
+  const nonsense = engine.accept(cloud, [{
+    entry_uid: 'x2', record_uid: 'r2', table: 'students; DROP TABLE students', op: 'insert',
+    after: { full_name: 'nobody' }, refs: {},
+  }], { side: 'cloud', device: DESK_DEVICE });
+  ck('a table name that is not a table is refused, not interpolated',
+    !!cloud.prepare("SELECT 1 FROM students LIMIT 1").get() && nonsense.ok);
+
+  const financial = SYNCED.filter(isFinancial);
+  ck('every money table is classified as append-only or cloud-authoritative',
+    financial.every(t => ['append', 'cloud'].includes(authority.authorityFor(t))),
+    `${financial.length} tables`);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
+
+})().catch(e => { console.error('\n✗ the suite itself fell over:', e); process.exit(1); });

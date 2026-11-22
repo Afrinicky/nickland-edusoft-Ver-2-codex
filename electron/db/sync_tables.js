@@ -41,6 +41,8 @@ const NOT_SYNCED = {
   sync_outbox: 'The old projection queue, per machine.',
   sync_versions: 'Counters for that queue.',
   sync_conflicts: 'A record of what THIS database decided. Deliberately local — see ARCHITECTURE-OFFLINE.md.',
+  sync_applied: 'Which incoming entries this machine has already applied. Per machine by definition, and syncing it would be circular.',
+  sync_inbox: 'Entries received and not yet applied. A holding area, emptied as it drains.',
   id_leases: 'Which number blocks this machine was granted. Per machine.',
   system_log: 'This machine\'s diagnostics.',
   workbook_import_log: 'A local record of what was imported here.',
