@@ -13,10 +13,10 @@ than discover.
 
 | | What it is | Answers |
 |---|---|---|
-| **The installed application** | The school's own computer | all 405 |
-| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 378 of 405 (93%) |
-| **Hosted — the installer's own code** | The internet, running host/server.js | 378 of 405 (93%) |
-| **Hosted — the Python service** | The internet, running cloud-python | 108 of 405 (27%) |
+| **The installed application** | The school's own computer | all 408 |
+| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 381 of 408 (93%) |
+| **Hosted — the installer's own code** | The internet, running host/server.js | 381 of 408 (93%) |
+| **Hosted — the Python service** | The internet, running cloud-python | 108 of 408 (26%) |
 
 There are two ways to be hosted and they are not equal. **host/server.js**
 runs the installed application's own handlers on a server — the same code, so
@@ -347,6 +347,16 @@ The school's own computer only.
 | `lesson-notes:list` | ✓ online |
 | `lesson-notes:review` | ✓ online |
 | `lesson-notes:save` | ✓ online |
+
+## Licence and activation
+
+0 of 3 online.
+
+| Channel | Hosted |
+|---|---|
+| `licence:activate` | not yet |
+| `licence:refresh` | not yet |
+| `licence:status` | not yet |
 
 ## Messages
 

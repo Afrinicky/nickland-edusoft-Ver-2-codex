@@ -114,6 +114,7 @@ const MODULE_TITLES = {
   'lesson-notes': 'Lesson notes', 'staff-activities': 'Staff activities',
   mobile: 'Mobile app', cloud: 'Cloud sync',
   payments: 'The payment desk',
+  licence: 'Licence and activation',
 };
 
 const byModule = new Map();

@@ -28,7 +28,7 @@ jobs:
   test:
     name: Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     # Enrolling a school IS the creation of a Postgres schema with eighty-one
     # tables in it. Everything that follows from that — the tenant boundary,
@@ -46,8 +46,12 @@ jobs:
           - 5432:5432
         # The job does not wait for a container, only for a port, so without
         # this the first suite meets a database still starting up.
+        # `-U postgres`, because pg_isready defaults to the OS user and the
+        # runner is root: without it the healthcheck fails every five seconds
+        # with `role "root" does not exist`, and the real failure in this job
+        # has to be found underneath twenty copies of it.
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
@@ -91,37 +95,25 @@ jobs:
       - name: Build the preload script
         run: npm run build:preload
 
-      - name: Desktop regression tests
-        run: node test/regressions.js
-
-      # Bringing a school onto the system from its own Excel. Here rather than
-      # only in `npm test`, because what it guards is a school's whole record
-      # arriving exactly once: a re-import that corrects rather than clones, an
-      # opening balance that does not accumulate, and a pupil who cannot be
-      # confused with a namesake. The round-trip case builds a real .xlsx, so it
-      # needs the dependency install two steps up.
-      - name: Onboarding workbook (a school's records, brought across)
-        run: node test/onboarding_workbook.js
-
-      # The school's own database against a phone that disagrees with it. What
-      # this guards is a correction made at the school surviving a change that
-      # was queued before it — which used to be silently reverted, and is the
-      # one failure in the sync engine that loses a teacher's work without
-      # anybody finding out.
-      - name: Sync conflicts (the desktop is the source of truth)
-        run: node test/sync_conflicts.js
-
-      - name: Web app serving (desktop host)
-        run: node test/webapp.js
-
-      # The office application over the network: one surface for both
-      # transports, a caller's identity that stays their own, and the rules
-      # travelling with the call.
-      - name: The office application's surface (one list, two transports)
-        run: node test/desk_surface.js
-
-      - name: The office application over the network
-        run: node test/desk_api.js
+      # ── Every Node suite, by discovery ────────────────────────────────
+      #
+      # This used to be eight steps naming eight files, and the cost of that
+      # was invisible until it was counted: ten suites existed that CI had
+      # never run, including the sync engine, the identity migration and the
+      # login hardening. A list maintained by hand is a list somebody forgets
+      # to add to, which is exactly why scripts/run-tests.mjs discovers them
+      # instead — and why it is now what runs here rather than a second list
+      # that can disagree with it.
+      #
+      # It runs every suite even after one fails, so a single stale fixture
+      # cannot hide the other six hundred assertions behind it, and the exit
+      # code is the worst result.
+      #
+      # Deliberately WITHOUT DATABASE_URL: the desktop suites prove the desktop
+      # needs no database, and the two that do need one are given it in their
+      # own step below, where the schema is provisioned first.
+      - name: Every desktop and web suite
+        run: node scripts/run-tests.mjs
 
 
 
@@ -132,22 +124,27 @@ jobs:
       - name: Install Python cloud dependencies
         run: pip install -r cloud-python/requirements.txt httpx
 
-      - name: Python cloud + cross-language scrypt
-        run: python3 tests/test_portal.py
-        working-directory: cloud-python
-
-      - name: Staff surface (Python cloud + cross-language bcrypt)
-        run: python3 tests/test_staff.py
-        working-directory: cloud-python
-
-      # Who may bring a school into existence, the id it keeps for good, and
-      # the hostname rules. Half of it provisions a real schema, so it is given
-      # the database below.
-      - name: Enrolling a school (the platform's own admin)
-        run: python3 tests/test_platform.py
+      # ── Every cloud suite, by discovery ───────────────────────────────
+      #
+      # The same change as above and for the same reason. This was fourteen
+      # steps naming fourteen files, and two suites written since — the
+      # enrolment rehearsal and the synchronisation suite — were in neither
+      # the list nor CI.
+      #
+      # EDUSOFT_REQUIRE_PG=1 is the important half. Six of these suites skip
+      # themselves politely when DATABASE_URL is unset, which reads as a pass
+      # and is not one: that is how test_attack, the suite that tries to break
+      # the tenant boundary on purpose, once ran nowhere at all. With the flag
+      # set, a suite that skips for want of a database fails the job.
+      #
+      # The schema check and the cross-language script keep their own steps
+      # below, because neither is a test_*.py and neither is discovered.
+      - name: Every cloud suite
+        run: python3 tests/run_all.py
         working-directory: cloud-python
         env:
           DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
+          EDUSOFT_REQUIRE_PG: '1'
 
       - name: Cross-language end-to-end (Node client → Python cloud)
         run: bash tests/cross_lang.sh
@@ -160,101 +157,21 @@ jobs:
       # payment gateways' settings came to be missing from one and present in
       # the other. Regenerating here and refusing a difference is what makes
       # the two the same product rather than two that were once the same.
+      #
+      # It also regenerates app/school/authority.py, the conflict-authority
+      # map the cloud resolves clashes with. A twin of that kept by hand would
+      # drift, and a drift means the two sides deciding the same clash
+      # differently — a bill with two answers that each machine is certain of.
       - name: The online school's schema is the desktop's
         run: |
           set -euo pipefail
           node scripts/schema-to-postgres.mjs
-          if ! git diff --quiet -- cloud-python/schema/; then
-            echo "::error::cloud-python/schema/ is behind the desktop's own schema."
+          if ! git diff --quiet -- cloud-python/schema/ cloud-python/app/school/authority.py; then
+            echo "::error::The generated cloud files are behind the desktop's own schema."
             echo "Run: node scripts/schema-to-postgres.mjs — and commit the result."
-            git --no-pager diff --stat -- cloud-python/schema/
+            git --no-pager diff --stat -- cloud-python/schema/ cloud-python/app/school/authority.py
             exit 1
           fi
-
-      # ── The half that needs a database ────────────────────────────────
-      #
-      # Everything above this line runs without one. These do not, and until
-      # now they ran nowhere: each skips itself politely when DATABASE_URL is
-      # unset, which reads as a pass and is not one.
-      #
-      # What they cover is the part of the product a school meets first and an
-      # operator does by hand, once, with a head teacher waiting on the
-      # telephone. It is not the thing to be finding out about on the day.
-
-      - name: Enrolling a school, tenancy and the shared sign-in
-        run: python3 tests/test_saas.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # The school's own eighty-one tables, hosted: admissions, fees, marks,
-      # the ledger. The same handlers the desktop runs, over Postgres.
-      - name: A school's own work, hosted
-        run: python3 tests/test_school.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # The hosted office contract: the channel map, the refusals, and the
-      # school-shaped half that needs a database to answer at all.
-      - name: The office application, hosted
-        run: python3 tests/test_desk.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      - name: Dashboards, the timetable and the school day
-        run: python3 tests/test_dashboards.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # A parent paying a school, and the school's own gateway keys — never
-      # Nickland's. The two payment paths share no table and no reference, and
-      # this is where that is checked.
-      - name: A parent paying a school
-        run: python3 tests/test_payments.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # The subscription engine against the real repository as well as the
-      # in-memory one. It also parses schema-saas.sql and asserts every table's
-      # columns match its spec, so a column added to one and forgotten in the
-      # other fails here rather than raising a KeyError on a Tuesday.
-      - name: The billing engine
-        run: python3 tests/test_billing.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # Leases, device seats, activation and the renewal reminders — the whole
-      # of what stops a school that has stopped paying from pulling out the
-      # network cable and running forever.
-      - name: Offline licensing
-        run: python3 tests/test_licensing.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # The payment adapters against a stand-in provider. No database needed,
-      # and it was not running here either.
-      - name: The payment gateways
-        run: python3 tests/test_gateways.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
-
-      # Read this one first if you are changing any of the above: it is
-      # somebody who has read the source trying to break it on purpose — one
-      # school reaching another's pupils, a school reaching the platform, a
-      # lease edited field by field, injection through the doors that take
-      # names, and whether the throttles hold.
-      - name: Trying to break it on purpose
-        run: python3 tests/test_attack.py
-        working-directory: cloud-python
-        env:
-          DATABASE_URL: ${{ env.EDUSOFT_TEST_DATABASE_URL }}
 
       # The desktop's own server, speaking to Postgres instead of its SQLite
       # file — which is what a school running hosted rather than on an office
