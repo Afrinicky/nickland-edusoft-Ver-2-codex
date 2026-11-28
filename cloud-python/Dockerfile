@@ -50,7 +50,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # App code.
 COPY cloud-python/app ./app
-COPY cloud-python/public ./public
 COPY cloud-python/scripts ./scripts
 
 # The public website and the Superadmin console — plain HTML, CSS and JS, with

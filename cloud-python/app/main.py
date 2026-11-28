@@ -31,12 +31,24 @@ from . import staff as staff_api
 from . import webapp
 from .store import create_store
 
-_SITE_PATH = os.path.join(os.path.dirname(__file__), "..", "public", "index.html")
-try:
-    with open(_SITE_PATH, encoding="utf-8") as fh:
-        SITE = fh.read()
-except OSError:
-    SITE = "<!doctype html><title>Nickland Edusoft</title><p>Portal site not found.</p>"
+# What the root serves when no app build is installed in the image.
+#
+# This used to be `public/index.html`, a 356-line hand-written STUDENT PORTAL
+# page — the parent surface, kept as a fallback. The portal is gone, and a
+# fallback that advertises a surface nobody can open is worse than no fallback:
+# CI caught it because a runner has no build and got the parent portal back.
+#
+# A placeholder now, and deliberately a plain one. An image without a build is
+# a misconfigured deployment, not a mode anybody should be served a product in,
+# so this says which of those it is rather than pretending to be a page.
+SITE = (
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<title>Nickland Edusoft</title></head><body>"
+    "<h1>Nickland Edusoft</h1>"
+    "<p>The service is running. The application was not built into this image.</p>"
+    "</body></html>"
+)
 
 
 _reported = False
