@@ -174,7 +174,8 @@ def sign_in(db, username, password, device=None, platform=None, source=None):
 
     user = db.one(
         """SELECT u.id, u.username, u.full_name, u.password_hash, u.is_active,
-                  u.staff_id, u.must_change_password, d.name AS designation
+                  u.staff_id, u.must_change_password, u.record_uid,
+                  d.name AS designation
              FROM users u LEFT JOIN designations d ON d.id = u.designation_id
             WHERE lower(u.username) = lower(%s)""", (username,))
 
@@ -202,8 +203,16 @@ def sign_in(db, username, password, device=None, platform=None, source=None):
                    f'{user["username"]} signed in online')
     return {
         "ok": True, "token": token["token"], "expires_at": token["expires_at"],
+        # `record_uid` travels with the rest, and it is not cosmetic. A desktop
+        # activating against this school creates a local copy of whoever
+        # activated it; without the uid that copy is a DIFFERENT record of the
+        # same person, and the first sync pushes it up as a second
+        # administrator account. It is also what lets the adoption of an
+        # existing school name an actor the cloud recognises — see
+        # electron/db/adopt.js and electron/db/modules.js.
         "user": {"id": user["id"], "username": user["username"],
-                 "full_name": user["full_name"], "staff_id": user["staff_id"]},
+                 "full_name": user["full_name"], "staff_id": user["staff_id"],
+                 "record_uid": user.get("record_uid")},
         "designation": user["designation"],
         "must_change_password": bool(user["must_change_password"]),
     }

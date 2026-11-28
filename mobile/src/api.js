@@ -1159,22 +1159,27 @@ export const api = {
     MODE === 'online' ? school.payroll(token, month, year)
       : MODE === 'cloud' ? hostOnly('Payroll')()
                          : request(`/finance/payroll${qs({ month, year })}`, { token }),
+  // `online` answers the same as `cloud` now. The portal that created these
+  // intents is gone, so the online school has none and never will until it
+  // returns — and saying "this needs the school's own system" is both true and
+  // what the screen already knows how to show. The school's own counter still
+  // takes mobile money; that is the desktop, over the LAN, below.
   financeOnline: (token, status) =>
-    MODE === 'online' ? school.onlinePayments(token, status)
+    MODE === 'online' ? hostOnly('Payments taken online')()
       : MODE === 'cloud' ? hostOnly('Payments taken online')()
                          : request(`/finance/online${qs({ status })}`, { token }),
   financeAcknowledge: (token, id, method) =>
-    MODE === 'online' ? school.acknowledgeIntent(token, id, method)
+    MODE === 'online' ? hostOnly('Confirming a payment')()
       : MODE === 'cloud' ? hostOnly('Confirming a payment')()
                          : request(`/finance/online/${id}/acknowledge`, { method: 'POST', token, body: { method } }),
   // Asking the gateway what really happened to a charge nobody heard back
   // about. The office's own "did this actually go through?" button.
   verifyPayment: (token, id) =>
-    MODE === 'online' ? school.verifyIntent(token, id)
+    MODE === 'online' ? hostOnly('Verifying a payment')()
       : MODE === 'cloud' ? hostOnly('Verifying a payment')()
                          : request(`/finance/online/${id}/verify`, { method: 'POST', token }),
   financeReject: (token, id, reason) =>
-    MODE === 'online' ? school.rejectIntent(token, id, reason)
+    MODE === 'online' ? hostOnly('Rejecting a payment')()
       : MODE === 'cloud' ? hostOnly('Rejecting a payment')()
                          : request(`/finance/online/${id}/reject`, { method: 'POST', token, body: { reason } }),
 
@@ -1668,12 +1673,10 @@ export const school = {
   booksSheet: (token, classId, academicYearId) =>
     schoolRequest('/books/sheet', { token, query: { classId, academicYearId } }),
   chargeBooks: (token, body) => schoolRequest('/books/charge', { method: 'POST', token, body }),
-  onlinePayments: (token, status) => schoolRequest('/fees/online', { token, query: { status } }),
-  acknowledgeIntent: (token, id, method) =>
-    schoolRequest(`/fees/online/${id}/acknowledge`, { method: 'POST', token, body: { method } }),
-  rejectIntent: (token, id, reason) =>
-    schoolRequest(`/fees/online/${id}/reject`, { method: 'POST', token, body: { reason } }),
-  verifyIntent: (token, id) => schoolRequest(`/fees/online/${id}/verify`, { method: 'POST', token }),
+  // The four /fees/online calls were here. They reconciled the payment intents
+  // a parent started through the portal; the portal is gone and so are the
+  // routes. The school's own counter still takes mobile money — that is the
+  // desktop, reached over the school's network.
 
   income: (token, query) => schoolRequest('/finance/income', { token, query }),
   recordIncome: (token, body) => schoolRequest('/finance/income', { method: 'POST', token, body }),

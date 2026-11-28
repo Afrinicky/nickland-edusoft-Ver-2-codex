@@ -1409,35 +1409,17 @@ async def grant_discount(db, actor, request: Request):
     return stores.grant_discount(db, actor, await _json(request))
 
 
-# ══ money taken online, and the office's reconciliation of it ═══════════════
-
-@router.get("/fees/online")
-@guarded(module="fees")
-async def online_payments(db, actor, status: str = "pending"):
-    if status not in ("pending", "acknowledged", "rejected"):
-        status = "pending"
-    return payments.pending(db, actor, status)
-
-
-@router.post("/fees/online/{intent_id}/acknowledge")
-@guarded(module="fees", action="edit")
-async def acknowledge_intent(db, actor, intent_id: int, request: Request):
-    body = await _json(request)
-    return payments.acknowledge(db, actor, intent_id, body.get("method"))
-
-
-@router.post("/fees/online/{intent_id}/reject")
-@guarded(module="fees", action="edit")
-async def reject_intent(db, actor, intent_id: int, request: Request):
-    body = await _json(request)
-    return payments.reject(db, actor, intent_id, body.get("reason"))
-
-
-@router.post("/fees/online/{intent_id}/verify")
-@guarded(module="fees", action="edit")
-async def verify_intent(db, actor, intent_id: int):
-    return payments.verify_one(db, actor, intent_id)
-
+# ══ money taken online ═════════════════════════════════════════════════════
+#
+# Four routes stood here — list, acknowledge, reject, verify — reconciling the
+# payment intents a PARENT started through the portal. Nothing creates an
+# intent in the cloud any more, so they could only ever have listed nothing,
+# and they called a module that went with the portal, which would have made
+# that nothing a 500.
+#
+# The feature itself is not gone. A school taking mobile money at its own
+# counter is the DESKTOP's Mobile Payments tab, against the desktop's own
+# intents, and it is untouched and still covered by test/payment_desk.js.
 
 # ══ the dashboards ══════════════════════════════════════════════════════════
 #

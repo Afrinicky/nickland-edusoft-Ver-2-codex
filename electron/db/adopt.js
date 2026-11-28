@@ -234,6 +234,23 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
  * accounts worth carrying across either, and the rest of the pass still runs.
  */
 function adoptingAdministrator(db) {
+  // Whoever activated this machine, first. They were authenticated against
+  // the cloud, so the cloud knows their record — which is the whole
+  // requirement: an adoption attributed to somebody the receiving side has
+  // never heard of is an adoption it refuses.
+  //
+  // A school that has been running offline has its own Proprietor from years
+  // ago, and that person is a stranger to the cloud until this very pass
+  // carries them up. Attributing the pass to them would be a chicken and its
+  // egg, and the egg loses.
+  try {
+    const pinned = db.prepare("SELECT value FROM settings WHERE key = 'cloud_administrator_uid'").get();
+    if (pinned && pinned.value) {
+      const row = db.prepare('SELECT id FROM users WHERE record_uid = ? AND is_active = 1').get(pinned.value);
+      if (row) return row.id;
+    }
+  } catch (_) { /* fall through to the school's own ladder */ }
+
   try {
     const row = db.prepare(`
       SELECT u.id FROM users u

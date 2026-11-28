@@ -140,21 +140,87 @@ function materialiseAdministrator(db, body, password) {
      ORDER BY (name = ?) DESC, name = 'Super Admin' DESC LIMIT 1
   `).get(designation, designation);
 
-  const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+  // The identity the CLOUD holds for this person, carried down with the rest
+  // of the activation. It matters more than it looks.
+  //
+  // Without it the local copy of the administrator is a different RECORD of
+  // the same human: a fresh uid allocated by the insert trigger. The first
+  // sync then pushes that copy up as a new account and the school opens its
+  // user list to find its administrator twice — the same duplicate-identity
+  // fault that db/seed_identity.js exists to prevent for classes and subjects.
+  //
+  // It is also what makes the adoption of an existing school possible at all.
+  // Adoption attributes its entries to this person, and the receiving side
+  // refuses an unattributed change to a school's accounts (db/modules.js); if
+  // the uid is one the cloud has never seen, every staff account the school
+  // already had is refused and none of them migrate.
+  const cloudUid = user && typeof user.record_uid === 'string' && user.record_uid
+    ? user.record_uid : null;
+
+  // Remembered, because adoption needs to know WHICH of the school's accounts
+  // the cloud already recognises. A school that has been running offline has
+  // its own Proprietor from years ago, and that person is a stranger to the
+  // cloud until the adoption carries them up — so the adoption cannot be
+  // attributed to them. It is attributed to whoever activated this machine,
+  // who was authenticated against the cloud a moment ago.
+  if (cloudUid) {
+    try { setSetting(db, 'cloud_administrator_uid', cloudUid, 'cloud'); } catch (_) {}
+  }
+
+  const existing = db.prepare('SELECT id, record_uid FROM users WHERE username = ?').get(username);
   const mustChange = body.must_change_password ? 1 : 0;
   if (existing) {
     db.prepare(`UPDATE users SET password_hash = ?, full_name = ?, designation_id = ?,
                        is_active = 1, must_change_password = ? WHERE id = ?`)
       .run(hash, (user.fullName || user.full_name || username), row ? row.id : null,
            mustChange, existing.id);
+    // Adopt the cloud's identity for this row, but only while it is still
+    // negotiable: before the first exchange a uid is a local allocation, and
+    // after it, it is a name something else is already using.
+    if (cloudUid && existing.record_uid !== cloudUid) {
+      const settled = (() => {
+        try { return require('../db/seed_identity').hasEverSynced(db); }
+        catch (_) { return false; }
+      })();
+      if (!settled) {
+        try {
+          db.prepare('UPDATE users SET record_uid = ? WHERE id = ?').run(cloudUid, existing.id);
+        } catch (_) { /* another row already holds it: leave this one alone */ }
+      }
+    }
+    settleAdministratorJournal(db, cloudUid);
     return true;
   }
   db.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id,
-                                 is_active, must_change_password)
-              VALUES (?, ?, ?, ?, 1, ?)`)
+                                 is_active, must_change_password, record_uid)
+              VALUES (?, ?, ?, ?, 1, ?, ?)`)
     .run(username, hash, (user.fullName || user.full_name || username),
-         row ? row.id : null, mustChange);
+         row ? row.id : null, mustChange, cloudUid);
+  settleAdministratorJournal(db, cloudUid);
   return true;
+}
+
+/**
+ * This account is not news for the cloud — it came FROM there.
+ *
+ * Creating it is a write, so the triggers journal it, and that entry would be
+ * offered back to the cloud on the first sync. The cloud would refuse it: the
+ * entry is unattributed, because nobody was signed in at an activation screen,
+ * and an unattributed change to a school's accounts is exactly what the
+ * receiving side will not take (db/modules.js).
+ *
+ * Refusing it costs nothing — the row is already there, with this same
+ * identity — but it leaves a conflict record that reads like a fault. So the
+ * entry is marked as delivered, for the same reason the seed is: this is a row
+ * the other side gave us.
+ */
+function settleAdministratorJournal(db, cloudUid) {
+  if (!cloudUid) return;
+  try {
+    db.prepare(`UPDATE sync_journal SET pushed_at = datetime('now')
+                 WHERE pushed_at IS NULL AND table_name = 'users' AND record_uid = ?`)
+      .run(cloudUid);
+  } catch (_) { /* the row is right either way; this only spares a conflict */ }
 }
 
 async function activate(db, { email, password, schoolId, label } = {}) {
