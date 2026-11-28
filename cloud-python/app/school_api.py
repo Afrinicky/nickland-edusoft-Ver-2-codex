@@ -99,6 +99,12 @@ def require(authorization, portal=None, module=None, action="view", store=None):
     if not actor:
         raise Denied(_err(401, "Please sign in."))
 
+    # From here on, every write through this handle is journalled in this
+    # person's name. The desktop does the same thing in ipc/_guard.js, at the
+    # one place every channel passes through, for the same reason: attributing
+    # at the write sites would be hundreds of opportunities to forget.
+    db.actor_id = actor.get("user_id")
+
     if portal and not portals.has_portal(actor, portal):
         security.deny(db, actor, f"portal:{portal}", "Access denied.")
         raise Denied(_err(403, "Access denied."))

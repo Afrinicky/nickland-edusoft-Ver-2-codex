@@ -999,17 +999,22 @@ CREATE TABLE IF NOT EXISTS settings (
   description TEXT
 );
 
-CREATE TABLE IF NOT EXISTS audit_log (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  table_name TEXT,
-  record_id INTEGER,
-  action TEXT,
-  field_name TEXT,
-  old_value TEXT,
-  new_value TEXT,
-  changed_by TEXT,
-  changed_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
+-- There was a SECOND audit_log here: a different table of the same name, with
+-- table_name/record_id/field_name/old_value/new_value/changed_by/changed_at.
+-- Being a CREATE TABLE IF NOT EXISTS after the real one at the top of this
+-- file, it has never done anything on any installation — SQLite saw the name
+-- already taken and moved on. No database has those columns and no code reads
+-- them (checked: nothing references any of the seven).
+--
+-- Removed rather than left as harmless, because what it actually did was make
+-- the schema ambiguous to anybody reading it, including the Postgres generator
+-- (scripts/schema-to-postgres.mjs) which renders this file for the cloud. Two
+-- definitions, one winner decided by line order, is the sort of thing that is
+-- harmless right up until somebody reorders the file.
+--
+-- The real audit_log — entity_type, entity_id, action, user_id, justification,
+-- before_data, after_data, severity, created_at — is defined above and is what
+-- every writer in the application uses.
 
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1204,8 +1209,6 @@ function seedDefaults(db) {
     ['feature_canteen_enabled', 'true', 'features'],
     ['feature_notifications_enabled', 'true', 'features'],
     // Mobile companion app sync (scaffolding only — desktop is the host)
-    ['mobile_sync_enabled', 'false', 'mobile'],
-    ['mobile_sync_port', '4747', 'mobile'],
     ['mobile_device_pairing_token', '', 'mobile'],
     ['mobile_paired_devices', '[]', 'mobile'],
     ['mobile_last_sync_at', '', 'mobile'],
@@ -1537,7 +1540,6 @@ function runMigrations(db) {
     ins.run('mobile_server_enabled', 'false');   // start the embedded API server
     ins.run('mobile_server_port', '4747');        // TCP port for the API
     ins.run('mobile_server_bind', 'lan');         // 'lan' (0.0.0.0) | 'localhost'
-    ins.run('mobile_parent_self_register', 'true'); // parents may self-register if their phone matches a student
     ins.run('mobile_token_ttl_days', '30');
   });
 
@@ -2264,6 +2266,67 @@ function runMigrations(db) {
        WHERE name = 'Administrator'
     `).run();
   });
+
+  // ── Stable record identity and the transaction journal ────────────────────
+  //
+  // Last, deliberately: it reads the live column list of every table it
+  // touches to build the journal's before/after images, so it has to run after
+  // every migration above has finished adding columns. Run it earlier and a
+  // column added in this same upgrade would be missing from the journal and
+  // therefore from everything that syncs.
+  //
+  // Idempotent and resumable — see db/sync_schema.js. A failure on one table
+  // is recorded and the rest continue, because a school left half-migrated by
+  // one bad table is worse off than one told which table it was.
+  safe(() => {
+    const report = require('./sync_schema').applySyncSchema(db);
+    for (const err of report.errors) {
+      try {
+        db.prepare(`INSERT INTO system_log (level, source, message, detail)
+                    VALUES ('warn', 'sync-schema', 'A table could not be prepared for sync', ?)`).run(err);
+      } catch (_) { /* best effort */ }
+    }
+  });
+}
+
+/**
+ * The rows every school starts with, given the identity they have everywhere
+ * else. Runs AFTER seedDefaults — it has nothing to rename until the rows
+ * exist — which is why it is a separate step rather than part of the migration
+ * above. See db/seed_identity.js for what goes wrong without it: the desktop's
+ * Primary 1 and the cloud's Primary 1 are two different classes, every pupil
+ * references one the other has never heard of, and nothing syncs.
+ */
+function settleSeedIdentity(db, { firstRun = false } = {}) {
+  try {
+    const seed = require('./seed_identity');
+    const report = seed.applySeedIdentity(db);
+    // On a database being created, EVERY journal entry is the seed and the
+    // migration — no request has been served and nobody has typed anything —
+    // so the whole journal is settled at once. That is both exact and the only
+    // way to catch the entries written before this pass renamed their rows: an
+    // insert journalled under the old random uid cannot be matched by the new
+    // derived one.
+    //
+    // On every later run the precise rule applies instead, matching a row's
+    // derived identity, so a class the school added itself is never mistaken
+    // for one that came out of the seed and is never withheld from the cloud.
+    report.journal_settled = firstRun
+      ? (() => {
+        try {
+          return db.prepare("UPDATE sync_journal SET pushed_at = datetime('now') WHERE pushed_at IS NULL")
+            .run().changes || 0;
+        } catch (_) { return 0; }
+      })()
+      : seed.settleSeedJournal(db);
+    for (const note of report.skipped.slice(0, 20)) {
+      try {
+        db.prepare(`INSERT INTO system_log (level, source, message, detail)
+                    VALUES ('warn', 'seed-identity', 'A seeded row kept its own identity', ?)`).run(note);
+      } catch (_) { /* best effort */ }
+    }
+    return report;
+  } catch (_) { return null; }
 }
 
 function initDatabase(userDataPath, getResourcePath) {
@@ -2274,6 +2337,7 @@ function initDatabase(userDataPath, getResourcePath) {
   db.exec(SCHEMA);
   runMigrations(db);
   seedDefaults(db);
+  settleSeedIdentity(db, { firstRun: isFirstRun });
   // Repair the finance ledger against the source-of-truth payment tables so
   // historically-collected money (before the posting fixes) shows up correctly.
   try {
@@ -2293,4 +2357,4 @@ function initDatabase(userDataPath, getResourcePath) {
 // that looks like a real one — designations and their permission defaults
 // included. Without it every account came out with a null designation, which
 // is not a state the app ever ships.
-module.exports = { initDatabase, runMigrations, SCHEMA, seedDefaults };
+module.exports = { initDatabase, runMigrations, SCHEMA, seedDefaults, settleSeedIdentity };

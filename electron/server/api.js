@@ -27,6 +27,7 @@ const { registerPaymentRoutes, onlinePaymentsEnabled } = require('./payments_api
 const { registerDeskRoutes } = require('./desk_api');
 const portals = require('../ipc/_portals');
 const licence = require('../licence');
+const release = require('../release');
 // Required at call-time (not destructured at load) to avoid a load-order
 // circular-dependency warning: auth.js attaches resolveEffectivePermissions
 // to module.exports after its main export.
@@ -44,6 +45,15 @@ function json(res, code, obj) {
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Cache-Control': 'no-store',
+    // Every JSON answer this server gives, including the ones carrying a
+    // pupil's fee ledger. `nosniff` was on the HTML and the file downloads and
+    // not on here, so a browser was still free to sniff a JSON body into
+    // something it would execute. It costs nothing and the Content-Type above
+    // is already correct, which is what makes it enforceable.
+    'X-Content-Type-Options': 'nosniff',
+    // This is an API, not an embeddable resource. No page should be pulling a
+    // school's data in as a subresource.
+    'Cross-Origin-Resource-Policy': 'same-site',
   });
   res.end(body);
 }
@@ -116,6 +126,34 @@ function bump(key, now) {
   return rec.n > MAX_PER_WINDOW;
 }
 
+// ── A separate, generous budget for the office application's RPC ────────────
+//
+// The limiter above is sized for sign-in attempts: twenty a minute, and it
+// bumps BOTH the address bucket and the identity bucket. Reusing it for
+// /desk/call would have been a self-inflicted outage — the office application
+// makes 467 calls across 94 screens and would trip twenty within the first
+// screen, and every tripped call would also eat into the budget that protects
+// the sign-in route.
+//
+// So this is its own map with its own threshold: ten calls a second sustained,
+// per ACCOUNT. Generous enough that no screen can reach it by being used, tight
+// enough that a script driving a lookup channel in a loop is stopped.
+const RPC_WINDOW_MS = 60000;
+const RPC_MAX_PER_WINDOW = 600;
+const rpcCalls = new Map();
+
+function rpcRateLimited(key) {
+  const now = Date.now();
+  if (rpcCalls.size > 500) {
+    for (const [k, v] of rpcCalls) if (now - v.t > RPC_WINDOW_MS) rpcCalls.delete(k);
+  }
+  const rec = rpcCalls.get(key) || { n: 0, t: now };
+  if (now - rec.t > RPC_WINDOW_MS) { rec.n = 0; rec.t = now; }
+  rec.n++;
+  rpcCalls.set(key, rec);
+  return rec.n > RPC_MAX_PER_WINDOW;
+}
+
 function rateLimited(ip, identifier) {
   const now = Date.now();
   sweepAttempts(now);
@@ -126,6 +164,12 @@ function rateLimited(ip, identifier) {
 
 function subjectContext(db, subject) {
   if (subject.subject_type === 'parent') {
+    // The parent/student portal is off for this release (electron/release.js).
+    // Refused HERE rather than route by route: every parent route resolves its
+    // caller through this function, so one gate closes all of them — including
+    // any added later — and an already-issued parent token stops working
+    // instead of quietly outliving the decision.
+    if (!release.parentPortalEnabled()) return null;
     const p = db.prepare('SELECT id, full_name, phone, email FROM parents WHERE id = ?').get(subject.subject_id);
     if (!p) return null;
     return { role: 'parent', parent: p, student_ids: parents.studentIdsForParent(db, p.id) };
@@ -378,7 +422,11 @@ function createApiServer(db, opts = {}) {
   add('GET', `${API}/info`, async (ctx, req, res) => json(res, 200, {
     ok: true,
     school: { name: getSetting(db, 'school_name', 'School'), motto: getSetting(db, 'school_motto', ''), phone: getSetting(db, 'school_phone_1', '') },
-    parent_self_register: getSetting(db, 'mobile_parent_self_register', 'true') === 'true',
+    // Always false. Self-registration was removed (see server/parents.js), and
+    // the field is kept rather than dropped so an older build of the app reads
+    // a definite "no" and hides the button, instead of reading `undefined`
+    // from a field it still expects.
+    parent_self_register: false,
     // Whether this school takes money through the app. False unless a gateway
     // is configured AND the school has switched it on, so a school that has
     // pasted a test key is not quietly live. A client that is told false shows
@@ -437,19 +485,23 @@ function createApiServer(db, opts = {}) {
     });
   }, { public: true });
 
+  // Staff sign-in over the network.
+  //
+  // This used to compare the password itself, with its own bcrypt call and no
+  // account throttle at all — so of the three ways into a staff account, the
+  // two that answer over a network were the two with the weakest brake on
+  // guessing. One implementation of "check a staff password" now, the same one
+  // the office PC's window uses (electron/ipc/auth.js): the same throttle, the
+  // same audit row, the same hashes.
   add('POST', `${API}/auth/login`, async (ctx, req, res, params, body, ip) => {
     if (rateLimited(ip, body.username)) return json(res, 429, { ok: false, error: 'Too many attempts. Try again shortly.' });
-    let bcrypt; try { bcrypt = require('bcryptjs'); } catch { return json(res, 500, { ok: false, error: 'auth unavailable' }); }
-    const u = db.prepare(`
-      SELECT u.*, d.name AS designation FROM users u LEFT JOIN designations d ON d.id = u.designation_id
-      WHERE u.username = ? AND u.is_active = 1
-    `).get(body.username);
-    if (!u || !u.password_hash || !bcrypt.compareSync(String(body.password || ''), u.password_hash)) {
-      return json(res, 401, { ok: false, error: 'Invalid username or password.' });
-    }
-    const t = tokens.issueToken(db, 'user', u.id, { deviceName: body.device, platform: body.platform });
+    const r = require('../ipc/auth').authenticate(db, {
+      username: body.username, password: body.password, source: ip,
+    });
+    if (!r.ok) return json(res, /too many/i.test(r.error || '') ? 429 : 401, { ok: false, error: r.error });
+    const t = tokens.issueToken(db, 'user', r.user.id, { deviceName: body.device, platform: body.platform });
     return json(res, 200, { ok: true, token: t.token, expires_at: t.expires_at,
-      user: { id: u.id, full_name: u.full_name, designation: u.designation, role: 'staff' } });
+      user: { id: r.user.id, full_name: r.user.fullName, designation: r.user.designation, role: 'staff' } });
   }, { public: true });
 
   // Passwords, for a phone on the school Wi-Fi. The same module the desktop's
@@ -477,21 +529,30 @@ function createApiServer(db, opts = {}) {
     return json(res, r.ok ? 200 : 400, r);
   }, { public: true });
 
+  // Self-registration is gone. See electron/server/parents.js for why: a phone
+  // number is not proof that you are that child's parent, and the number is not
+  // a secret.
+  //
+  // The route is kept, and answers the same refusal it already had when a
+  // school switched the feature off — because a phone with an older build of
+  // the app still has the button, and a 404 reads as "the school's system is
+  // broken" while this reads as what it is. It consults no setting: there is
+  // no longer a setting that can turn it back on.
   add('POST', `${API}/auth/parent/register`, async (ctx, req, res, params, body, ip) => {
     if (rateLimited(ip, body.phone || body.email)) return json(res, 429, { ok: false, error: 'Too many attempts.' });
-    if (getSetting(db, 'mobile_parent_self_register', 'true') !== 'true') {
-      return json(res, 403, { ok: false, error: 'Self-registration is disabled. Ask the school to register you.' });
-    }
-    const r = parents.registerParent(db, body);
-    if (!r.ok) return json(res, 400, r);
-    const t = tokens.issueToken(db, 'parent', r.parent_id, { deviceName: body.device, platform: body.platform });
-    return json(res, 200, { ok: true, token: t.token, expires_at: t.expires_at, linked: r.linked });
+    return json(res, 403, { ok: false, error: 'Ask the school to set up your account.' });
   }, { public: true });
 
   add('POST', `${API}/auth/parent/login`, async (ctx, req, res, params, body, ip) => {
+    if (!release.parentPortalEnabled()) {
+      return json(res, 403, { ok: false, error: release.PARENT_PORTAL_OFF });
+    }
     if (rateLimited(ip, body.identifier)) return json(res, 429, { ok: false, error: 'Too many attempts.' });
-    const r = parents.loginParent(db, body);
-    if (!r.ok) return json(res, 401, r);
+    // The source address is what keeps the throttle from being a way to lock a
+    // parent out: failures are counted per (account, source). See
+    // server/parents.js.
+    const r = parents.loginParent(db, { ...body, source: ip });
+    if (!r.ok) return json(res, r.throttled ? 429 : 401, r);
     const t = tokens.issueToken(db, 'parent', r.parent.id, { deviceName: body.device, platform: body.platform });
     return json(res, 200, { ok: true, token: t.token, expires_at: t.expires_at, parent: r.parent });
   }, { public: true });
@@ -512,23 +573,45 @@ function createApiServer(db, opts = {}) {
     if (rateLimited(ip, identifier)) return json(res, 429, { ok: false, error: 'Too many attempts. Try again shortly.' });
     if (!identifier || !body.password) return json(res, 400, { ok: false, error: 'Enter your username or phone, and your password.' });
 
-    let bcrypt = null;
-    try { bcrypt = require('bcryptjs'); } catch (_) {}
-    if (bcrypt) {
-      const u = db.prepare(`
-        SELECT u.*, d.name AS designation FROM users u LEFT JOIN designations d ON d.id = u.designation_id
-        WHERE u.username = ? AND u.is_active = 1
-      `).get(identifier);
-      if (u && u.password_hash && bcrypt.compareSync(String(body.password), u.password_hash)) {
-        const t = tokens.issueToken(db, 'user', u.id, { deviceName: body.device, platform: body.platform });
+    // Staff first, and through the one function that checks a staff password
+    // (electron/ipc/auth.js) rather than a second bcrypt call of its own — so
+    // this box is held to the same throttle and writes the same audit row as
+    // every other way in.
+    //
+    // Only when the identifier IS a staff username, though. This box also
+    // takes a parent's phone number, and running every parent's sign-in
+    // through the staff throttle would fill the security log with failures
+    // that are not failures and could lock a staff account out on a number
+    // that was never theirs.
+    const staffRow = db.prepare(
+      'SELECT id FROM users WHERE username = ? AND is_active = 1').get(identifier);
+    if (staffRow) {
+      const r = require('../ipc/auth').authenticate(db, {
+        username: identifier, password: body.password, source: ip,
+      });
+      if (r.ok) {
+        const t = tokens.issueToken(db, 'user', r.user.id, { deviceName: body.device, platform: body.platform });
         return json(res, 200, {
           ok: true, role: 'staff', token: t.token, expires_at: t.expires_at,
-          user: { id: u.id, full_name: u.full_name, designation: u.designation, role: 'staff' },
+          user: { id: r.user.id, full_name: r.user.fullName, designation: r.user.designation, role: 'staff' },
         });
       }
+      if (/too many/i.test(r.error || '')) return json(res, 429, { ok: false, error: r.error });
+      // A real username with the wrong password stops here rather than being
+      // tried against the parents' table as well. One credential, one account.
+      return json(res, 401, { ok: false, error: 'Those details did not match an account. Check and try again.' });
     }
 
-    const r = parents.loginParent(db, { identifier, password: body.password });
+    // The single sign-in box tries staff, then parents. With the portal off
+    // there is no parent half to try, so it stops at the same generic refusal
+    // a wrong password gets — which is also the right answer for a parent
+    // typing a number that is in the system: it says nothing about whether the
+    // account exists.
+    if (!release.parentPortalEnabled()) {
+      return json(res, 401, { ok: false, error: 'Those details did not match an account. Check and try again.' });
+    }
+    const r = parents.loginParent(db, { identifier, password: body.password, source: ip });
+    if (r.throttled) return json(res, 429, { ok: false, error: r.error });
     if (r.ok) {
       const t = tokens.issueToken(db, 'parent', r.parent.id, { deviceName: body.device, platform: body.platform });
       return json(res, 200, { ok: true, role: 'parent', token: t.token, expires_at: t.expires_at, parent: r.parent });
@@ -645,6 +728,13 @@ function createApiServer(db, opts = {}) {
 
   add('POST', `${API}/auth/logout`, async (ctx, req, res, params, body, ip, tokenId) => {
     if (tokenId) tokens.revokeToken(db, tokenId);
+    // Revoking the token server-side is the half that matters. This is the
+    // other half: a shared office or library machine otherwise keeps the
+    // signed-out account's cached pages and whatever the app left in
+    // localStorage — including, until this, the bearer token itself. All three
+    // directives are named, because omitting any one leaves that category
+    // behind.
+    res.setHeader('Clear-Site-Data', '"cookies", "storage", "cache"');
     return json(res, 200, { ok: true });
   });
 
@@ -1659,7 +1749,7 @@ function createApiServer(db, opts = {}) {
   // The office application itself, over the network — one route carrying every
   // channel the installed application has. See electron/server/desk_api.js for
   // why it is one route and not four hundred.
-  registerDeskRoutes({ add, db, json, API, rateLimited,
+  registerDeskRoutes({ add, db, json, API, rateLimited, rpcRateLimited,
     userDataPath: opts.userDataPath || db._userDataPath || null });
 
   // There is no payment webhook here any more, and no checkout to answer for.
@@ -1736,6 +1826,17 @@ function createApiServer(db, opts = {}) {
       tokenId = subject.token_id;
       if (!ctx) return json(res, 401, { ok: false, error: 'Account not found' });
     }
+
+    // The LAN REST routes do not pass through ipc/_guard.js — they check
+    // permissions themselves with can() — so this is where they tell the
+    // journal who is writing. Without it, every register marked and every
+    // payment taken from a phone would be journalled with no user against it.
+    try {
+      require('../db/sync_context').stamp(db, {
+        userId: ctx && ctx.user ? ctx.user.id : null,
+        source: 'lan',
+      });
+    } catch (_) { /* an unattributed entry beats a refused request */ }
 
     let body = {};
     let rawBody = null;

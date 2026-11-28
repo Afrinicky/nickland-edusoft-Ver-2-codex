@@ -44,8 +44,12 @@ const require = createRequire(import.meta.url);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'cloud-python/schema/school.sql');
 const SEED_OUT = resolve(ROOT, 'cloud-python/schema/seed.sql');
+const AUTHORITY_OUT = resolve(ROOT, 'cloud-python/app/school/authority.py');
 
-const { SCHEMA, runMigrations, seedDefaults } = require(resolve(ROOT, 'electron/db/database.js'));
+const { SCHEMA, runMigrations, seedDefaults, settleSeedIdentity } = require(resolve(ROOT, 'electron/db/database.js'));
+const syncTables = require(resolve(ROOT, 'electron/db/sync_tables.js'));
+const { SYNCED: SYNCED_TABLES } = syncTables;
+const authority = require(resolve(ROOT, 'electron/db/authority.js'));
 
 // ── build the offline database, exactly as a school's PC does ────────────────
 function buildOffline() {
@@ -192,7 +196,227 @@ function render(db) {
 
 `;
 
+  // ── Identity, on the Postgres side ────────────────────────────────────────
+  //
+  // The desktop fills record_uid with a trigger, because SQLite cannot put a
+  // non-constant DEFAULT on a column added by ALTER TABLE. Postgres can, so it
+  // does — a default is cheaper than a trigger, cannot be bypassed, and
+  // applies to every insert from every one of the cloud's own modules without
+  // any of them knowing about it.
+  //
+  // Without this, rows created IN THE CLOUD have no identity at all, and a
+  // record with no identity cannot be synced to anything. That is not a
+  // theoretical gap: before this was added, every one of a freshly provisioned
+  // school's seeded rows had a NULL record_uid.
+  //
+  // UUIDv7 and not gen_random_uuid(), so ids made here sort and index the same
+  // way as ids made on a school's PC. Same layout as electron/utils/uid.js:
+  // 48 bits of Unix milliseconds, version 7, variant 10, the rest random.
+  const uuidFn = `-- ── record identity ──
+-- UUIDv7 as TEXT, matching electron/utils/uid.js in layout so an id made in
+-- the cloud and an id made on a school's PC are the same kind of thing:
+-- 48 bits of Unix milliseconds, version 7, variant 10, the rest random.
+--
+-- Built from gen_random_uuid(), which is CORE Postgres from 13 onwards. The
+-- first attempt used gen_random_bytes() and failed to provision at all, because
+-- that one needs the pgcrypto extension — and a schema that depends on an
+-- extension being installed is a schema that does not provision on a managed
+-- Postgres where it is not.
+--
+-- NOT declared IMMUTABLE, because it is not; a wrong volatility marker would
+-- let the planner hoist one call out of an UPDATE and give a whole table the
+-- same identity, which is exactly the bug the SQLite side already hit once.
+CREATE OR REPLACE FUNCTION edusoft_uuidv7() RETURNS text AS $$
+  SELECT lpad(to_hex((extract(epoch FROM clock_timestamp()) * 1000)::bigint), 12, '0')
+         || '-7' || substr(replace(gen_random_uuid()::text, '-', ''), 2, 3)
+         || '-8' || substr(replace(gen_random_uuid()::text, '-', ''), 6, 3)
+         || '-' || substr(replace(gen_random_uuid()::text, '-', ''), 10, 12);
+$$ LANGUAGE sql VOLATILE;
+
+-- The 12-hex timestamp fills the 8-4 of the 8-4-4-4-12 shape, so it is split
+-- on the way out rather than carried with a dash already in it.
+CREATE OR REPLACE FUNCTION edusoft_record_uid() RETURNS text AS $$
+  SELECT substr(u, 1, 8) || '-' || substr(u, 9, 4) || substr(u, 13)
+    FROM (SELECT edusoft_uuidv7() AS u) q;
+$$ LANGUAGE sql VOLATILE;
+`;
+
+  // Every synced table's record_uid takes the default, and rows that predate
+  // it are backfilled. Written as a DO block so re-applying the schema to a
+  // school that already has it is a no-op rather than an error.
+  const syncedTables = tables.map(t => t.name).filter(n => SYNCED_TABLES.includes(n));
+  const identity = [
+    '',
+    '-- ── record_uid: a default for new rows, a backfill for old ones ──',
+    'DO $$ DECLARE t text; BEGIN',
+    `  FOR t IN SELECT unnest(ARRAY[${syncedTables.map(n => `'${n}'`).join(', ')}]) LOOP`,
+    '    BEGIN',
+    "      EXECUTE format('ALTER TABLE %I ALTER COLUMN record_uid SET DEFAULT edusoft_record_uid()', t);",
+    "      EXECUTE format('UPDATE %I SET record_uid = edusoft_record_uid() WHERE record_uid IS NULL', t);",
+    '    EXCEPTION WHEN undefined_column OR undefined_table THEN NULL; END;',
+    '  END LOOP;',
+    'END $$;',
+  ].join('\n');
+
+  // ── the journal, online ───────────────────────────────────────────────────
+  //
+  // The same three things the desktop has (electron/db/sync_schema.js), because
+  // two-way synchronisation needs both ends to be able to say what changed. A
+  // school's staff now work in the cloud through the web and the phone app, and
+  // a change made there that the journal does not record is a change no desktop
+  // can ever be told about.
+  //
+  // Two differences from the SQLite side, both forced by this being a SERVICE
+  // rather than one computer:
+  //
+  //  1. The acting identity is a SESSION setting, not a one-row table. On the
+  //     desktop a single process writes one row and reads it back; here a dozen
+  //     requests share a connection pool, and a shared row would mean a
+  //     teacher's register entered in Accra being journalled under the name of
+  //     whoever happened to be saving a payment in Kumasi at that moment.
+  //     `SET LOCAL` is per transaction and cannot leak between requests.
+  //
+  //  2. One trigger function for all 74 tables instead of 222 generated
+  //     triggers. Postgres gives the function TG_TABLE_NAME and `to_jsonb(NEW)`,
+  //     so the row image needs no column list — which also means a column added
+  //     later appears in the journal with nothing regenerated.
+  const journal = `
+-- ── the transaction journal ──
+-- Append-only, one row per row-change, carrying the record's identity, the
+-- operation, the before and after images, the device and the user. Never
+-- collapsed: that is the whole difference between this and a projection, which
+-- cannot reconstruct what happened while a school was offline.
+CREATE TABLE IF NOT EXISTS sync_journal (
+  seq             BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  entry_uid       TEXT NOT NULL,
+  record_uid      TEXT NOT NULL,
+  table_name      TEXT NOT NULL,
+  op              TEXT NOT NULL,
+  before_json     TEXT,
+  after_json      TEXT,
+  device_id       TEXT,
+  user_id         BIGINT,
+  txn_id          TEXT,
+  source          TEXT,
+  idempotency_key TEXT,
+  happened_at     TEXT DEFAULT ${NOW_TEXT},
+  pushed_at       TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_entry ON sync_journal(entry_uid);
+CREATE INDEX IF NOT EXISTS idx_journal_unpushed ON sync_journal(pushed_at, seq);
+CREATE INDEX IF NOT EXISTS idx_journal_record ON sync_journal(record_uid, seq);
+CREATE INDEX IF NOT EXISTS idx_journal_device ON sync_journal(device_id, seq);
+-- Money: the same logical payment can never be journalled twice, whatever
+-- replays it.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_idem
+  ON sync_journal(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- Which incoming entries this database has already applied. Two keys, because
+-- "have I seen this entry" and "have I seen this payment" are different
+-- questions and a machine restored from a backup re-journals old work under
+-- new entry ids.
+CREATE TABLE IF NOT EXISTS sync_applied (
+  entry_uid       TEXT PRIMARY KEY,
+  idempotency_key TEXT,
+  table_name      TEXT,
+  record_uid      TEXT,
+  outcome         TEXT,
+  applied_at      TEXT DEFAULT ${NOW_TEXT}
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_applied_idem
+  ON sync_applied(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_applied_record ON sync_applied(record_uid);
+
+-- Entries received and not yet applied. Receiving and applying are two steps
+-- so that an entry waiting for the row it depends on cannot stall everything
+-- behind it, and so an interruption between the two loses nothing.
+CREATE TABLE IF NOT EXISTS sync_inbox (
+  entry_uid    TEXT PRIMARY KEY,
+  record_uid   TEXT,
+  table_name   TEXT,
+  op           TEXT,
+  payload_json TEXT NOT NULL,
+  happened_at  TEXT,
+  received_at  TEXT DEFAULT ${NOW_TEXT},
+  attempts     BIGINT DEFAULT 0,
+  last_status  TEXT,
+  last_reason  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_order ON sync_inbox(happened_at);
+
+-- Where each desktop has got to. The desktop keeps its own cursors; this is
+-- the service's record of the same thing, so a school can be told which of its
+-- machines is behind without asking the machine.
+CREATE TABLE IF NOT EXISTS sync_devices (
+  device_id    TEXT PRIMARY KEY,
+  label        TEXT,
+  kind         TEXT,
+  last_push_at TEXT,
+  last_pull_at TEXT,
+  pull_cursor  TEXT DEFAULT '0',
+  first_seen   TEXT DEFAULT ${NOW_TEXT}
+);
+
+-- ── who is writing ──
+-- Read from the connection's own settings rather than a shared row. The third
+-- argument to current_setting makes a missing setting NULL instead of an
+-- error, so a migration or a background task simply records no user — which is
+-- the honest answer, and better than an entry claiming it was somebody.
+CREATE OR REPLACE FUNCTION edusoft_journal() RETURNS trigger AS $$
+DECLARE
+  v_device text := nullif(current_setting('edusoft.device_id', true), '');
+  v_user   text := nullif(current_setting('edusoft.user_id', true), '');
+  v_txn    text := nullif(current_setting('edusoft.txn_id', true), '');
+  v_source text := nullif(current_setting('edusoft.source', true), '');
+BEGIN
+  -- The seed is not news. Every school's database starts with the same 252
+  -- rows and the desktop starts with them too, so journalling them means a
+  -- school's first pull spending a page on rows the other side already has —
+  -- recognised as the same rows, because their identity is derived rather than
+  -- generated (electron/db/seed_identity.js). provision() sets this while it
+  -- loads seed.sql and at no other time.
+  IF v_source = 'seed' THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO sync_journal (entry_uid, record_uid, table_name, op, after_json,
+                              device_id, user_id, txn_id, source)
+    VALUES (edusoft_record_uid(), NEW.record_uid, TG_TABLE_NAME, 'insert',
+            to_jsonb(NEW)::text, v_device, v_user::bigint, v_txn, v_source);
+    RETURN NEW;
+  ELSIF TG_OP = 'UPDATE' THEN
+    IF OLD.record_uid IS NULL THEN RETURN NEW; END IF;
+    INSERT INTO sync_journal (entry_uid, record_uid, table_name, op, before_json, after_json,
+                              device_id, user_id, txn_id, source)
+    VALUES (edusoft_record_uid(), NEW.record_uid, TG_TABLE_NAME, 'update',
+            to_jsonb(OLD)::text, to_jsonb(NEW)::text, v_device, v_user::bigint, v_txn, v_source);
+    RETURN NEW;
+  ELSE
+    IF OLD.record_uid IS NULL THEN RETURN OLD; END IF;
+    -- The before image IS the record. A tombstone with no contents cannot be
+    -- undone and cannot be explained.
+    INSERT INTO sync_journal (entry_uid, record_uid, table_name, op, before_json,
+                              device_id, user_id, txn_id, source)
+    VALUES (edusoft_record_uid(), OLD.record_uid, TG_TABLE_NAME, 'delete',
+            to_jsonb(OLD)::text, v_device, v_user::bigint, v_txn, v_source);
+    RETURN OLD;
+  END IF;
+END $$ LANGUAGE plpgsql;
+
+-- One trigger per synced table, all calling the one function above.
+DO $$ DECLARE t text; BEGIN
+  FOR t IN SELECT unnest(ARRAY[${syncedTables.map(n => `'${n}'`).join(', ')}]) LOOP
+    BEGIN
+      EXECUTE format('DROP TRIGGER IF EXISTS trg_%s_sync ON %I', t, t);
+      EXECUTE format('CREATE TRIGGER trg_%s_sync AFTER INSERT OR UPDATE OR DELETE ON %I '
+                     'FOR EACH ROW EXECUTE FUNCTION edusoft_journal()', t, t);
+    EXCEPTION WHEN undefined_table OR undefined_column THEN NULL; END;
+  END LOOP;
+END $$;
+`;
+
   const body = [
+    uuidFn,
     ...converted.map(c => c.table),
     '',
     '-- ── how the school ties together ──',
@@ -204,6 +428,8 @@ function render(db) {
     '',
     '-- ── indexes ──',
     ...indexes.map(i => convertIndex(i.sql)),
+    identity,
+    journal,
   ].join('\n');
 
   return head + body + '\n';
@@ -237,6 +463,29 @@ function quote(v) {
 // So a timestamp column that the table fills in for itself is left out of the
 // INSERT. Postgres then writes the moment the SCHOOL was provisioned, which is
 // both reproducible here and truer there.
+//
+// `record_uid` IS written out, and that is a reversal of what this file used to
+// do. The earlier reasoning was that a fixed uid in a committed seed would hand
+// every school the same identity for its Proprietor designation, and that a
+// record_uid names one row in the world — so each database should fill its own.
+//
+// That was wrong, and wrong in a way that would have stopped the first school
+// working. Both databases seed themselves independently, so "Primary 1" got one
+// identity in the cloud and a different one on the desktop. Every pupil then
+// referenced a class the other side had never heard of, and either nothing
+// synced at all or the desktop pushed its own fourteen classes up as new rows
+// and the school opened its class list to find everything twice.
+//
+// So the identity of a seeded row is DERIVED from what the row is —
+// `hash('class_groups' | 'Primary 1')`, see electron/db/seed_identity.js — and
+// is therefore the same value here, on every desktop, and in every school. It
+// does not differ between regenerations, because it is not generated.
+//
+// Two schools sharing a uid for their Proprietor designation is not the problem
+// it first looks like: every school is its own Postgres schema and its own
+// SQLite file, nothing ever queries across two of them, and sync is always
+// scoped to one school by the device's own credential. Within a school the uid
+// is unique, which is the only place uniqueness is asked of it.
 function selfFilling(db, table) {
   try {
     return new Set(db.prepare(`PRAGMA table_info(${table})`).all()
@@ -283,14 +532,100 @@ function renderSeed(db) {
 ${lines.join('\n')}`, rows };
 }
 
+// ── the authority map, rendered for Python ──────────────────────────────────
+function renderAuthority() {
+  const map = authority.map();
+  const FINANCIAL_TABLES = [...syncTables.FINANCIAL];
+  const byVerdict = { cloud: [], entered: [], append: [] };
+  for (const [table, verdict] of Object.entries(map)) byVerdict[verdict].push(table);
+  const block = (name, list) => `${name} = frozenset({\n`
+    + list.sort().map(t => `    "${t}",`).join('\n') + '\n})\n';
+  return `"""Who wins when two machines changed the same thing — the online half.
+
+  GENERATED FILE. Do not edit by hand.
+  Regenerate with:  node scripts/schema-to-postgres.mjs
+
+Rendered from electron/db/authority.js, which is where the decision is
+made and documented. This is a twin, and a twin maintained by hand is a twin
+that drifts: a drift here means the two sides resolve the same clash
+differently, so a bill ends up with two answers that each machine is certain
+of. Hence generated.
+
+The three verdicts:
+
+  "cloud"     the cloud's value wins a genuine clash; the other side's value is
+              recorded in sync_conflicts, never silently dropped
+  "entered"   whichever side actually typed it wins, settled per field by the
+              three-way rule; on a true clash the receiver keeps its own and
+              records what arrived
+  "append"    rows are only ever added, so there is no clash to settle. The
+              idempotency key is what stops one being added twice.
+
+Nothing here decides whether a change is ALLOWED — that is the permission
+system, re-checked against the receiving database on every applied entry.
+This only decides which of two allowed values stands.
+"""
+
+${block('CLOUD_AUTHORITATIVE', byVerdict.cloud)}
+${block('ENTERED_WINS', byVerdict.entered)}
+${block('APPEND_ONLY', byVerdict.append)}
+# Every table that crosses between machines, from electron/db/sync_tables.js.
+# The union of the three sets above is exactly that list, by construction: the
+# map is built by walking it.
+SYNCED = CLOUD_AUTHORITATIVE | ENTERED_WINS | APPEND_ONLY
+
+${block('FINANCIAL', FINANCIAL_TABLES)}
+
+def authority_for(table):
+    """Who wins for this table.
+
+    Append-only is checked FIRST, because several of those tables are also
+    financial and the two answers differ: a payment is not a field to be
+    reconciled, it is a row that either exists or does not.
+
+    An unlisted table falls to "cloud" — never to "whatever arrived last". A
+    table nobody classified must not get the most permissive rule.
+    """
+    t = str(table or "")
+    if t in APPEND_ONLY:
+        return "append"
+    if t in ENTERED_WINS:
+        return "entered"
+    return "cloud"
+
+
+def summary():
+    """Every classified table with its verdict, for the tests."""
+    out = {}
+    for t in CLOUD_AUTHORITATIVE:
+        out[t] = "cloud"
+    for t in ENTERED_WINS:
+        out[t] = "entered"
+    for t in APPEND_ONLY:
+        out[t] = "append"
+    return out
+`;
+}
+
 const db = buildOffline();
 const sql = render(db);
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, sql);
 
 seedDefaults(db);
+// Before the dump, not after: the seed is written out WITH the derived
+// identities, which is the whole point of them. See selfFilling() above.
+settleSeedIdentity(db, { firstRun: true });
 const seed = renderSeed(db);
 writeFileSync(SEED_OUT, seed.sql);
+
+// ── the conflict-authority map, for the other runtime ───────────────────────
+// Generated rather than hand-written. A twin maintained by hand is a twin that
+// drifts, and a drift here means the two sides resolve the same clash
+// differently — the cloud keeping its figure while the desktop takes the
+// incoming one, which is how a bill ends up with two answers that each machine
+// is certain of.
+writeFileSync(AUTHORITY_OUT, renderAuthority());
 
 const tableCount = (sql.match(/CREATE TABLE/g) || []).length;
 const indexCount = (sql.match(/CREATE (UNIQUE )?INDEX/g) || []).length;
@@ -298,3 +633,4 @@ console.log(`Wrote ${OUT}`);
 console.log(`  ${tableCount} tables, ${indexCount} indexes, ${sql.split('\n').length} lines.`);
 console.log(`Wrote ${SEED_OUT}`);
 console.log(`  ${seed.rows} seed rows.`);
+console.log(`Wrote ${AUTHORITY_OUT}`);

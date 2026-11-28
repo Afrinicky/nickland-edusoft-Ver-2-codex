@@ -166,12 +166,21 @@ function buildApi(invoke) {
       paidSummary:       (termId)              => invoke('payroll:paid-summary', { termId }),
     },
 
-    // ── Mobile Sync (scaffold — companion app not yet released) ──
-    mobileSync: {
-      generateToken:     ()                    => invoke('mobile-sync:generate-token'),
-      status:            ()                    => invoke('mobile-sync:status'),
-      revokeDevice:      (deviceId)            => invoke('mobile-sync:revoke-device', deviceId),
-      testServer:        ()                    => invoke('mobile-sync:test-server'),
+    // ── This installation's licence, and activating it ──────────────────
+    //
+    // All three of these were registered in ipc/cloud_sync.js and named
+    // NOWHERE on this surface, so no renderer and no browser could call them.
+    // Activation — the act by which a desktop attaches itself to a school the
+    // Super Admin already created — was therefore unreachable from the user
+    // interface entirely, which is why the first-run screen still offered to
+    // create a school instead.
+    licence: {
+      status:            ()      => invoke('licence:status'),
+      refresh:           ()      => invoke('licence:refresh'),
+      // { email, password, schoolId? } — the school administrator's own
+      // Edusoft credentials. Answers { ok, school, licence } or, when that
+      // email runs more than one school, { choose: true, schools: [...] }.
+      activate:          (data)  => invoke('licence:activate', data),
     },
 
     // ── Mobile API host (embedded server for the mobile client) ──
@@ -543,6 +552,11 @@ function buildApi(invoke) {
     settings: {
       getAll:            ()                    => invoke('settings:get-all'),
       set:               (key, value)          => invoke('settings:set', { key, value }),
+      // Removing a saved credential. A separate call because an empty box no
+      // longer means "delete this" — it means "keep the one already saved",
+      // which is what lets a secret be redacted on the way out without the
+      // next Save wiping it. See electron/ipc/_secrets.js.
+      clearSecret:       (key)                 => invoke('settings:clear-secret', key),
       uploadLogo:        (src)                 => invoke('settings:upload-logo', src),
       uploadSignature:   (data)                => invoke('settings:upload-signature', data),
       removeSignature:   (role)                => invoke('settings:remove-signature', role),

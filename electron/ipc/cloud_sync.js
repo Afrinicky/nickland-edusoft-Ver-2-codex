@@ -93,6 +93,19 @@ module.exports = function registerCloudSyncHandlers(ipcMain, db) {
         : null,
       last_push_at: getSetting(db, 'cloud_last_push_at', '') || null,
       last_pull_at: getSetting(db, 'cloud_last_pull_at', '') || null,
+      // The journal — the school's own records, as opposed to the projections
+      // the phone app reads. Separate numbers because they answer separate
+      // questions: `pending` above is "how far behind is the website", this is
+      // "how much of this school is not yet in the cloud".
+      journal: (() => {
+        try { return require('../server/sync/engine').status(db); }
+        catch (_) { return null; }
+      })(),
+      adoption: (() => {
+        try { return require('../db/adopt').status(db); }
+        catch (_) { return null; }
+      })(),
+      last_journal_at: getSetting(db, 'cloud_last_journal_at', '') || null,
       // Work a teacher did off-LAN that the school's own database had already
       // moved past. The desktop kept its own value; somebody should still be
       // told, or "the mark I entered is not there" becomes a support call with

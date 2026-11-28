@@ -18,6 +18,7 @@
 // DevTools and calling the channel directly lands here just the same.
 
 const security = require('./_security');
+const syncContext = require('../db/sync_context');
 const scopes = require('./_scope');
 const { POLICY, ALWAYS_ALLOWED, fallbackRule } = require('./_policy');
 const licence = require('../licence');
@@ -74,6 +75,26 @@ const ACTION_LABEL = {
   view: 'view', create: 'add to', edit: 'change', delete: 'delete from',
 };
 
+// A channel the policy table has no rule for, recorded once per process.
+//
+// This is not a denial and is not the person's fault: they called something
+// the application offers. It is a note that the application offered it without
+// a permission behind it, which is a thing to fix in _policy.js and a thing
+// nobody could previously discover.
+const unruledSeen = new Set();
+
+function noteUnruled(db, channel) {
+  if (unruledSeen.has(channel)) return;
+  unruledSeen.add(channel);
+  try {
+    db.prepare(`
+      INSERT INTO audit_log (entity_type, entity_id, action, user_id, justification, severity)
+      VALUES ('security', NULL, 'channel_unguarded', ?, ?, 'high')
+    `).run(security.getCurrentUserId(),
+      `${channel} ran with no permission rule. Add it to _policy.js.`.slice(0, 500));
+  } catch (_) { /* a note about a gap must not become the gap */ }
+}
+
 function deny(db, channel, message) {
   try {
     db.prepare(`
@@ -116,6 +137,11 @@ function guardedIpcMain(ipcMain, db) {
       return ipcMain.handle(channel, (event, ...args) => {
         // Nobody signed in: only the channels that get somebody signed in.
         const userId = security.getCurrentUserId();
+
+        // Tell the journal who is writing, before anything writes. One row,
+        // once per call — the journalling triggers read it back, because a
+        // SQLite trigger cannot read a session variable. See db/sync_context.js.
+        try { syncContext.stamp(db, { userId, source: security.isScopedCall() ? 'lan' : 'ipc' }); } catch (_) {}
         if (!userId) {
           return ALWAYS_ALLOWED.has(channel)
             ? handler(event, ...args)
@@ -145,7 +171,21 @@ function guardedIpcMain(ipcMain, db) {
         // outright, which is what this did at first, broke every non-admin
         // account on screens nobody had got round to listing.
         const rule = POLICY[channel] || fallbackRule(channel);
-        if (!rule) return handler(event, ...args);
+        if (!rule) {
+          // No rule, so this runs with no permission behind it.
+          //
+          // Kept as allow rather than refuse, for the reason the fallback
+          // exists at all: refusing unlisted channels outright is what broke
+          // every non-admin account the first time this file was written. What
+          // changes is that it is no longer SILENT. Four `auth:` channels sat
+          // here for months handing the user list to anybody who could sign
+          // in, and nothing anywhere said so.
+          //
+          // Once per channel per process: enough for somebody to find it in
+          // the security log, not enough to bury the log in repeats.
+          noteUnruled(db, channel);
+          return handler(event, ...args);
+        }
 
         const [module, action, scopeRule] = rule;
         if (!security.checkPermission(db, module, action)) {

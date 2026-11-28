@@ -15,6 +15,7 @@
 const { getSetting, setSetting } = require('../../utils/idgen');
 const { httpJson } = require('../gateways/http');
 const outbox = require('./outbox');
+const engine = require('./engine');
 
 function config(db) {
   return {
@@ -199,6 +200,122 @@ function applyChange(db, change) {
 
 function safeParse(s) { try { return JSON.parse(s); } catch (_) { return null; } }
 
+// ── the journal, over the same connection ───────────────────────────────────
+//
+// The push/pull above are the OLD sync: projections, one row per entity,
+// collapsed. They are what the phone app's off-LAN screens read and they stay
+// exactly as they are. This is the real thing — the transaction journal, entry
+// by entry — which is what carries a school's actual records between the
+// cloud and its own computers.
+//
+// The transport is injected into the engine rather than built inside it,
+// because the same sequence of steps runs over HTTPS to the cloud, over the
+// LAN to the office PC, and into a second database in the tests. Three
+// transports, one engine.
+//
+// The DEVICE token is preferred over the school's shared key. The device
+// identity is what stops a machine being handed back its own changes and what
+// lets a second computer in the school be told about the first one's morning —
+// so a school whose desktops all signed in with the shared key would have the
+// cloud unable to tell them apart.
+function credential(db) {
+  const device = getSetting(db, 'cloud_device_token', '');
+  return device || getSetting(db, 'school_api_key', '');
+}
+
+function transport(db) {
+  const c = config(db);
+  const key = credential(db);
+  return {
+    post: async (entries) => {
+      const res = await httpJson(`${c.base}/api/v1/sync/journal`, {
+        method: 'POST', headers: { 'x-school-key': key }, body: { entries },
+      });
+      if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) return res.json;
+      return { ok: false, error: (res.json && res.json.error) || res.error || `http_${res.status}` };
+    },
+    get: async (since) => {
+      const res = await httpJson(
+        `${c.base}/api/v1/sync/journal?since=${encodeURIComponent(since)}`,
+        { headers: { 'x-school-key': key } });
+      if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) return res.json;
+      return { ok: false, error: (res.json && res.json.error) || res.error || `http_${res.status}` };
+    },
+  };
+}
+
+// ── Numbers a school hands to a person ──────────────────────────────────────
+//
+// A desktop holding no lease issues receipt numbers from its own counter, and
+// so does the cloud, so both can issue 101 — and `payments.receipt_number` is
+// UNIQUE, so the second one to sync cannot be recorded at all. The desktop has
+// been able to consume a block since Phase 2 and had nobody to ask; this asks.
+//
+// Asked for on every cycle that needs one, which is rare: a block is five
+// hundred receipts. Topped up BEFORE it runs out rather than after, because
+// running out while offline means device-suffixed numbers on real receipts.
+const LEASE_LOW_WATER = { receipt: 50, admission: 20 };
+
+async function ensureLeases(db) {
+  const leases = require('../../db/leases');
+  const c = config(db);
+  const key = credential(db);
+  const out = {};
+  for (const [kind, low] of Object.entries(LEASE_LOW_WATER)) {
+    let held = null;
+    try { held = leases.get(db, kind); } catch (_) { held = null; }
+    const remaining = held ? (held.until_value - held.next_value + 1) : 0;
+    if (held && remaining > low) continue;
+    const res = await httpJson(`${c.base}/api/v1/sync/lease`, {
+      method: 'POST', headers: { 'x-school-key': key }, body: { kind },
+    });
+    if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) {
+      out[kind] = leases.grant(db, kind, {
+        from: res.json.from, to: res.json.to,
+        deviceId: require('../../db/sync_context').deviceId(db),
+      });
+    } else {
+      // Not a failure of the sync. A machine with no lease carries on exactly
+      // as every installation does today, from its own counter.
+      out[kind] = { ok: false, error: (res.json && res.json.error) || `http_${res.status}` };
+    }
+  }
+  return out;
+}
+
+/** One journal cycle against the cloud. Never throws; safe on a timer. */
+async function journal(db) {
+  const blocked = blockedReason(db);
+  if (blocked) return { ok: false, error: blocked };
+  if (!credential(db)) return { ok: false, error: 'not_activated' };
+  try {
+    // A school that was already running offline before this release has its
+    // whole history in the database and NOTHING in the journal, because the
+    // journal records changes and its records predate it. One pass writes
+    // those contents into the journal, after which they travel like any other
+    // morning's work. No-op on a desktop installed against a cloud school that
+    // already holds everything. See db/adopt.js.
+    let adoption = null;
+    try {
+      const adoptLib = require('../../db/adopt');
+      if (adoptLib.needed(db)) adoption = adoptLib.adopt(db);
+    } catch (_) { /* the ordinary cycle still runs */ }
+
+    // Before the cycle, not after: a block in hand is what lets the school go
+    // on taking money the moment the connection drops again.
+    let leases = null;
+    try { leases = await ensureLeases(db); } catch (_) { /* the counter still works */ }
+
+    const result = await engine.cycle(db, { ...transport(db), side: 'desktop' });
+    if (adoption) result.adoption = adoption;
+    if (leases && Object.keys(leases).length) result.leases = leases;
+    try { setSetting(db, 'cloud_last_journal_at', new Date().toISOString(), 'cloud'); } catch (_) {}
+    return result;
+  } catch (e) {
+    return { ok: false, error: 'journal_failed', detail: String((e && e.message) || e) };
+  }
+}
+
 async function syncOnce(db) {
   // The dashboard numbers and the debtor list are derived from tables that
   // change constantly (every payment, every new pupil), so hooking every write
@@ -219,6 +336,13 @@ async function syncOnce(db) {
   const p = await push(db).catch(() => ({ ok: false }));
   const q = await pull(db).catch(() => ({ ok: false }));
 
+  // And the journal. After the projections rather than before, because a
+  // school's own records matter more than the phone app's dashboards and
+  // should not wait behind them if the connection is about to drop — but the
+  // projections are two cheap queries and the journal can be a term's work,
+  // so the short job goes first and the long one gets whatever time is left.
+  const j = await journal(db).catch(() => ({ ok: false }));
+
   // The licence rides the connection that is already open. Every successful
   // sync is a chance to renew the lease, which is why a school that syncs
   // normally never sees a licence message at all — it is refreshed weeks
@@ -228,7 +352,11 @@ async function syncOnce(db) {
     lease = await require('../../licence/refresh').ensure(db);
   } catch (_) { /* the stored lease stands; see licence/index.js */ }
 
-  return { push: p, pull: q, licence: lease };
+  return { push: p, pull: q, journal: j, licence: lease };
 }
 
-module.exports = { config, configured, blockedReason, insecureBase, push, pull, applyChange, syncOnce };
+module.exports = {
+  config, configured, blockedReason, insecureBase,
+  push, pull, applyChange, syncOnce,
+  credential, transport, journal, ensureLeases,
+};

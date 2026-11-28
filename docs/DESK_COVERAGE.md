@@ -16,7 +16,7 @@ than discover.
 | **The installed application** | The school's own computer | all 408 |
 | **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 381 of 408 (93%) |
 | **Hosted — the installer's own code** | The internet, running host/server.js | 381 of 408 (93%) |
-| **Hosted — the Python service** | The internet, running cloud-python | 107 of 408 (26%) |
+| **Hosted — the Python service** | The internet, running cloud-python | 108 of 408 (26%) |
 
 There are two ways to be hosted and they are not equal. **host/server.js**
 runs the installed application's own handlers on a server — the same code, so
@@ -348,6 +348,16 @@ The school's own computer only.
 | `lesson-notes:review` | ✓ online |
 | `lesson-notes:save` | ✓ online |
 
+## Licence and activation
+
+0 of 3 online.
+
+| Channel | Hosted |
+|---|---|
+| `licence:activate` | not yet |
+| `licence:refresh` | not yet |
+| `licence:status` | not yet |
+
 ## Messages
 
 3 of 6 online.
@@ -378,17 +388,6 @@ The school's own computer only.
 | `mobile:start` | office PC |
 | `mobile:status` | office PC |
 | `mobile:stop` | office PC |
-
-## Mobile sync
-
-0 of 4 online.
-
-| Channel | Hosted |
-|---|---|
-| `mobile-sync:generate-token` | not yet |
-| `mobile-sync:revoke-device` | not yet |
-| `mobile-sync:status` | not yet |
-| `mobile-sync:test-server` | not yet |
 
 ## Notifications
 
@@ -540,10 +539,11 @@ The school's own computer only.
 
 ## Settings
 
-6 of 21 online.
+7 of 22 online.
 
 | Channel | Hosted |
 |---|---|
+| `settings:clear-secret` | ✓ online |
 | `settings:delete-class` | not yet |
 | `settings:delete-subject` | not yet |
 | `settings:get-all` | ✓ online |

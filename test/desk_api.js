@@ -295,8 +295,14 @@ const call = (base, token, channel, ...args) =>
     return tokens.issueToken(db, 'parent', pid, { deviceName: 'phone' }).token;
   })();
   r = await call(base, parentToken, 'students:list', {});
+  // 401 or 403, and the difference is not the point. With the parent portal ON
+  // the token resolves to a parent and the office refuses it as the wrong kind
+  // of account (403). With the portal OFF for this release the token does not
+  // resolve at all (401). Either way a parent cannot open the school office,
+  // which is the property worth asserting — pinning the exact code would make
+  // this test fail on a release decision rather than on a security regression.
   ck('a parent cannot open the school office with the app they were given',
-    r.status === 403);
+    r.status === 403 || r.status === 401, `got ${r.status}`);
 
   // Every setting IS reachable once somebody has signed in and holds settings,
   // exactly as on the office PC. The curation above is about the screen that
@@ -384,6 +390,23 @@ const call = (base, token, channel, ...args) =>
     !r.json.channels.some(c => c.startsWith('app:')));
 
   server.close();
+  // ── the RPC budget is generous enough to use the application ──────────────
+  //
+  // /desk/call carries all 408 channels and had no limit at all. Giving it the
+  // SIGN-IN limiter instead would have been an outage: that one allows twenty
+  // a minute, and the office application makes 467 calls across 94 screens.
+  // So this drives far more calls than any screen does and requires that none
+  // of them is refused.
+  {
+    let refused = 0;
+    for (let i = 0; i < 120; i++) {
+      const r = await call(base, admin.token, 'settings:list-classes');
+      if (r.status === 429) refused++;
+    }
+    ck('120 calls in a row — more than any screen makes — are all answered', refused === 0,
+      refused ? `${refused} were refused` : '');
+  }
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

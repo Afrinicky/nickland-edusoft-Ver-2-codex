@@ -19,6 +19,16 @@ import sys
 import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+# The parent/student portal is OFF for this release (app/release.py), and most
+# of what this suite covers is the parent payment path — a parent seeing a
+# balance, declaring a bank payment, reading a receipt. The code is switched
+# off, not removed, so the suite runs with it switched back ON: that is what
+# keeps the coverage honest about whether the path still works when the portal
+# returns, rather than quietly deleting the tests along with the surface.
+#
+# test/release_surface.js is the other half, and asserts the opposite: that
+# with the flag at its release default a parent cannot sign in at all.
+os.environ["EDUSOFT_PARENT_PORTAL"] = "1"
 os.environ.setdefault("ALLOW_DEV_SECRET", "1")
 # Licences are signed in every suite, so the service boots exactly as it does in
 # production rather than down a path only tests take. A FIXED key: a generated
@@ -120,22 +130,33 @@ def main():
         "school_id": school_id, "username": "adjei", "password": "pass1234"}).json()["token"]
     staff_auth = {"Authorization": "Bearer " + staff_token}
 
-    # ── a parent registers against the record the school already holds ──────
-    r = client.post("/api/v1/school/parent/register", json={
-        "school_id": school_id, "full_name": "Mrs Ansu", "phone": "0244111222",
-        "password": "parent1234"})
-    ck("a parent registers because the school already has her number", r.json().get("linked") == 1)
+    # ── the pupil's mother, set up BY THE SCHOOL ────────────────────────────
+    #
+    # This used to call /parent/register, which no longer exists: matching a
+    # typed phone number against a pupil's guardian contacts proved only that
+    # the caller knew the number, and the number is not a secret. A parent
+    # account is created by the school now, so the test creates one the way the
+    # school does — the row and the link, explicitly.
+    parent_id = db.insert("parents", {
+        "full_name": "Mrs Ansu", "phone": parents.norm_phone("0244111222"),
+        "password_hash": parents.hash_password("parent1234"), "is_active": 1,
+    })
+    db.run("""INSERT INTO parent_students (parent_id, student_id, relationship)
+                   VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+           (parent_id, mine, "Mother"))
+
+    r = client.post("/api/v1/school/parent/signin", json={
+        "school_id": school_id, "identifier": "0244111222", "password": "parent1234"})
+    ck("the parent the school set up can sign in", r.status_code == 200 and r.json().get("token"))
     token = r.json()["token"]
     auth = {"Authorization": "Bearer " + token}
 
+    # And the door that was removed stays shut, whatever an older app sends it.
     r = client.post("/api/v1/school/parent/register", json={
-        "school_id": school_id, "full_name": "Nobody", "phone": "0209999999",
+        "school_id": school_id, "full_name": "Nobody", "phone": "0244111222",
         "password": "parent1234"})
-    ck("...and somebody the school has never heard of cannot", r.status_code == 400)
-    r = client.post("/api/v1/school/parent/register", json={
-        "school_id": school_id, "full_name": "Mrs Ansu", "phone": "0244111222", "password": "1234"})
-    ck("...and a four-character password is refused, which the offline system allows",
-       r.status_code == 400)
+    ck("...and self-registration is refused outright, even with a number the school holds",
+       r.status_code == 403)
 
     r = client.get("/api/v1/school/parent/children", headers=auth)
     ck("she sees her own child", len(r.json()["children"]) == 1)
