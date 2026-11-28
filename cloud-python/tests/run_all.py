@@ -31,6 +31,9 @@ NEEDS_DB = {
     "test_licensing", "test_attack", "test_dashboards",
     # The enrolment rehearsal provisions real schemas and signs in to them.
     "test_enrolment",
+    # So does the synchronisation suite, which pushes a desktop's journal into
+    # a real school schema and reads the cloud's own back out.
+    "test_sync",
 }
 
 TALLY = re.compile(r"(\d+) passed, (\d+) failed")

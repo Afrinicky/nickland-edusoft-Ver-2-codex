@@ -131,6 +131,19 @@ function parentUid(db, parent, id) {
 function applySeedIdentity(db, { onlyUnassigned = false } = {}) {
   const report = { assigned: 0, unchanged: 0, skipped: [], tables: 0 };
 
+  // Identity is not recomputed on a database that has already synced.
+  //
+  // A uid may be derived from a row's natural key, but once the row has been
+  // somewhere the key is no longer allowed to decide it: a school that renames
+  // "Basic 1" to "Primary One" must not thereby be given a different class.
+  // So the derivation is a one-time reconciliation — it brings a desktop into
+  // agreement with the cloud BEFORE the two have ever spoken — and after that
+  // the uid a row holds is the uid it keeps.
+  if (hasEverSynced(db)) {
+    report.skipped.push('this database has synced before; identity is settled');
+    return report;
+  }
+
   for (const { table, keys } of SEED_IDENTITY) {
     let rows;
     try { rows = db.prepare(`SELECT * FROM ${table}`).all(); }
@@ -183,7 +196,34 @@ function applySeedIdentity(db, { onlyUnassigned = false } = {}) {
  * Safe precisely BECAUSE the identities are derived: the cloud's copy of each
  * row is the same row, not a different one that happens to look similar.
  */
+/**
+ * Has this database ever successfully exchanged journal entries with the cloud?
+ *
+ * The question both passes below turn on. Before the first exchange a uid is
+ * still negotiable and the seed is still "what every database starts with";
+ * after it, a uid is a name something else is using and the journal is a record
+ * somebody is relying on.
+ */
+function hasEverSynced(db) {
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'cloud_last_journal_at'").get();
+    if (row && row.value) return true;
+  } catch (_) { /* a database too old to have the setting has not synced */ }
+  try {
+    const pushed = db.prepare('SELECT COUNT(*) c FROM sync_journal WHERE pushed_at IS NOT NULL').get();
+    // Entries the seed-settling pass itself marked are not evidence of a sync,
+    // so this asks specifically about entries somebody acknowledged.
+    if (pushed && pushed.c > 0) {
+      const real = db.prepare(`SELECT COUNT(*) c FROM sync_journal
+                                WHERE pushed_at IS NOT NULL AND source NOT IN ('seed', 'adopt')`).get();
+      return !!(real && real.c > 0);
+    }
+  } catch (_) {}
+  return false;
+}
+
 function settleSeedJournal(db) {
+  if (hasEverSynced(db)) return 0;
   // Which rows are seed rows is not a guess and not a timestamp: a row is a
   // seed row exactly when its identity is the DERIVED one. So the test is
   // "does this uid equal what applySeedIdentity would compute", which cannot
@@ -220,4 +260,4 @@ function settleSeedJournal(db) {
   return settled;
 }
 
-module.exports = { SEED_IDENTITY, seedUid, applySeedIdentity, settleSeedJournal };
+module.exports = { SEED_IDENTITY, seedUid, applySeedIdentity, settleSeedJournal, hasEverSynced };

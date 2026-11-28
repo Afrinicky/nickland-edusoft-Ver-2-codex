@@ -470,6 +470,102 @@ console.log('\n── things it must refuse ──');
     `${financial.length} tables`);
 }
 
+// ── a school that was already running before any of this existed ───────────
+console.log('\n── adopting a school that has been offline for months ──');
+{
+  // The case the first real school is in, and the one the journal alone cannot
+  // answer: its records were written before the journal existed, so the journal
+  // has nothing to say about them.
+  const old = makeDb('desktop');          // a school's PC, pre-cloud
+  const adoptLib = require(path.join(ROOT, 'electron/db/adopt.js'));
+
+  // A year of work, done with nobody watching: no device, no user, no journal
+  // worth anything. Dropping the triggers is how a pre-release database
+  // actually looks — the rows are there and the journal is not.
+  const { dropSyncTriggers } = require(path.join(ROOT, 'electron/db/sync_schema.js'));
+  dropSyncTriggers(old);
+  const { uuidv7 } = require(path.join(ROOT, 'electron/utils/uid.js'));
+  for (let i = 0; i < 40; i++) {
+    old.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status, record_uid)
+                 VALUES ('Owusu', ?, ?, 1, 'active', ?)`)
+      .run(`Pupil ${i}`, `OLD-${i}`, uuidv7());
+  }
+  const first = old.prepare("SELECT id, record_uid FROM students WHERE index_number = 'OLD-0'").get();
+  for (let i = 0; i < 10; i++) {
+    old.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id, record_uid)
+                 VALUES (?, 100, '2025-10-02', 'Cash', ?, 1, ?)`)
+      .run(first.id, `OLD-RCT-${i}`, uuidv7());
+  }
+  // Put the triggers back, as the upgrade does.
+  applySyncSchema(old);
+  old.prepare("DELETE FROM settings WHERE key = 'cloud_last_journal_at'").run();
+
+  ck('the school has a year of records and a journal with nothing in it',
+    old.prepare('SELECT COUNT(*) c FROM students').get().c === 40
+    && journal.pendingCount(old) === 0, `${journal.pendingCount(old)} pending`);
+  ck('...so something has to notice there is anything to send', adoptLib.needed(old) === true);
+
+  const report = adoptLib.adopt(old);
+  ck('adoption writes the school\'s contents into the journal',
+    report.entries >= 50, `${report.entries} entries across ${Object.keys(report.tables).length} tables`);
+  ck('...without complaining about any table', report.errors.length === 0, report.errors.slice(0, 3).join('; '));
+  // The seed is not adopted. Two mechanisms reach that answer and either is
+  // fine: a row already in the journal is not journalled twice, and a row whose
+  // identity IS the derived seed identity is skipped outright. What matters is
+  // the outcome, so that is what is asserted — and the identity rule is checked
+  // directly below, because on a database where the seed was never journalled
+  // it is the only thing standing between the cloud and fourteen extra classes.
+  const adoptedSeedTables = old.prepare(`
+    SELECT COUNT(*) c FROM sync_journal
+     WHERE source = 'adopt' AND table_name IN ('class_groups', 'designations', 'subjects', 'terms')
+  `).get().c;
+  ck('...and does not adopt the seed, because both sides already have it',
+    adoptedSeedTables === 0, `${adoptedSeedTables} seed rows adopted`);
+  const recognised = adoptLib.seedUids(old);
+  ck('...which it can tell by identity alone, not by table',
+    (recognised.get('class_groups') || new Set()).size === 14
+    && (recognised.get('designations') || new Set()).size === 10,
+    `${(recognised.get('class_groups') || new Set()).size} classes recognised as seed`);
+  // And the sharper half of that rule: a class the school RENAMED is its own
+  // fact about its own school, no longer the seed, and must travel.
+  old.prepare("UPDATE class_groups SET name = 'Primary One' WHERE name = 'Basic 1'").run();
+  ck('...while a class the school renamed is no longer the seed and does travel',
+    !(adoptLib.seedUids(old).get('class_groups') || new Set()).has(
+      old.prepare("SELECT record_uid FROM class_groups WHERE name = 'Primary One'").get().record_uid));
+  ck('...putting pupils before the payments that reference them',
+    adoptLib.dependencyOrder(old).indexOf('students') < adoptLib.dependencyOrder(old).indexOf('payments'));
+
+  // Running it twice must not double the school.
+  const second = adoptLib.adopt(old, { onlyIfNeeded: false });
+  ck('running it again adopts nothing further', second.entries === 0, `${second.entries} entries`);
+
+  // And now the ordinary upload carries it, to a cloud that has never heard of
+  // this school. No special route, no bulk import — the same engine.
+  const freshCloud = makeDb('cloud');
+  const oldDevice = syncContext.deviceId(old);
+  const link2 = {
+    post: async (entries) => engine.accept(freshCloud, entries, { side: 'cloud', device: oldDevice }),
+    get: async (since) => engine.serve(freshCloud, { since, device: oldDevice }),
+  };
+  let guard = 0;
+  while (journal.pendingCount(old) > 0 && guard++ < 20) {
+    const up = await engine.upload(old, link2.post, { batch: 500 });
+    if (!up.ok || !up.pushed) break;
+  }
+  ck('the whole school reaches a cloud that had never heard of it',
+    freshCloud.prepare("SELECT COUNT(*) c FROM students WHERE index_number LIKE 'OLD-%'").get().c === 40,
+    `${freshCloud.prepare("SELECT COUNT(*) c FROM students WHERE index_number LIKE 'OLD-%'").get().c} of 40 pupils`);
+  ck('...with its payments attached to the right pupils',
+    freshCloud.prepare(`SELECT COUNT(*) c FROM payments p JOIN students s ON s.id = p.student_id
+                         WHERE s.index_number = 'OLD-0'`).get().c === 10);
+  ck('...and its classes not duplicated, because the seed has one identity',
+    freshCloud.prepare('SELECT COUNT(*) c FROM class_groups').get().c === 14,
+    `${freshCloud.prepare('SELECT COUNT(*) c FROM class_groups').get().c} classes`);
+  ck('...and nothing left owing', journal.pendingCount(old) === 0);
+  ck('...and the adoption is recorded, so it does not happen again',
+    !!adoptLib.completedAt(old) && adoptLib.needed(old) === false);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
 

@@ -1411,6 +1411,68 @@ def create_app(store=None) -> FastAPI:
         res = S().changes_since(school["school_id"], since)
         return {"ok": True, "cursor": res["cursor"], "changes": res["changes"]}
 
+    # ── the journal, both ways ────────────────────────────────────────────
+    #
+    # The two routes above are the OLD sync: a collapsing projection, one row
+    # per entity, which is what a phone needs to show a dashboard and cannot
+    # reconstruct a morning's work. These two are the real thing — the
+    # transaction journal, entry by entry, which is what the brief's
+    # requirements about ordering, resumability, idempotency and conflicts are
+    # all actually about. See electron/server/sync/engine.js for the other end.
+    #
+    # Authenticated by the same header, which accepts a DEVICE token: the
+    # machine's own credential rather than the school's shared key. That
+    # matters here more than anywhere, because the device identity is what
+    # stops a machine being handed back its own changes and what lets a second
+    # desktop in the school be told about the first one's.
+
+    @app.post("/api/v1/sync/journal")
+    async def sync_journal_push(request: Request, x_school_key: str = Header(None)):
+        school = require_school(x_school_key)
+        body = await _json(request)
+        entries = body.get("entries")
+        if not isinstance(entries, list):
+            return _err(400, "A push carries a list of entries.")
+        if len(entries) > 1000:
+            return _err(413, "Too many entries in one push. Send them in batches.")
+        from .school import db as sdb
+        from .school import sync as sync_lib
+        db = sdb.SchoolDb(school["school_id"])
+        if not db.exists():
+            return _err(404, "That school has no database here.")
+        device = school.get("device_id")
+        try:
+            return sync_lib.accept(db, entries, device=device)
+        except Exception as exc:                        # pragma: no cover
+            # A push that fails must say so rather than half-succeed quietly:
+            # the desktop keeps every entry it was not told was accepted, which
+            # is the whole of "never lose a transaction".
+            return _err(500, "The push could not be applied.", detail=str(exc)[:300])
+
+    @app.get("/api/v1/sync/journal")
+    def sync_journal_pull(since: str = "0", limit: int = 500,
+                          x_school_key: str = Header(None)):
+        school = require_school(x_school_key)
+        from .school import db as sdb
+        from .school import sync as sync_lib
+        db = sdb.SchoolDb(school["school_id"])
+        if not db.exists():
+            return _err(404, "That school has no database here.")
+        return sync_lib.serve(db, since=since, device=school.get("device_id"), limit=limit)
+
+    @app.get("/api/v1/sync/journal/status")
+    def sync_journal_status(x_school_key: str = Header(None)):
+        """What the school's sync screen shows about the cloud's side: how many
+        entries it holds, what is waiting to apply, what is parked, and which of
+        the school's machines is behind — answerable without asking the machine."""
+        school = require_school(x_school_key)
+        from .school import db as sdb
+        from .school import sync as sync_lib
+        db = sdb.SchoolDb(school["school_id"])
+        if not db.exists():
+            return _err(404, "That school has no database here.")
+        return {"ok": True, **sync_lib.status(db)}
+
     # ── The gateway's webhook (public by necessity) ──
     # The gateway has no account here, so this route is open — and therefore
     # the most carefully guarded one in the service. The signature is checked

@@ -92,6 +92,14 @@ class SchoolDb:
     def __init__(self, school_id):
         self.school_id = school_id
         self.schema = schema_name(school_id)
+        # Who the journalling triggers should credit for the writes made
+        # through this handle. Set by school_api.require() once the actor is
+        # known; left unset for background work, which then records no user —
+        # the honest answer for a migration or a billing run, and better than
+        # an entry claiming it was somebody.
+        self.actor_id = None
+        self.device_id = None
+        self.source = "cloud"
 
     # ── connections ─────────────────────────────────────────────────────────
     def _conn(self):
@@ -105,6 +113,18 @@ class SchoolDb:
         conn = cm.__enter__()
         try:
             conn.execute(f'SET search_path TO "{self.schema}"')
+            # And who is writing, for the journal. Session settings rather than
+            # a shared row, because a dozen requests share this pool: a one-row
+            # context table would mean a register entered in Accra being
+            # journalled under the name of whoever was saving a payment in
+            # Kumasi at that moment. Every acquisition rewrites all three, so a
+            # connection cannot carry the last request's identity into the next.
+            conn.execute(
+                "SELECT set_config('edusoft.user_id', %s, false),"
+                "       set_config('edusoft.device_id', %s, false),"
+                "       set_config('edusoft.source', %s, false)",
+                ("" if self.actor_id is None else str(self.actor_id),
+                 self.device_id or "", self.source or ""))
         except Exception:
             cm.__exit__(None, None, None)
             raise
@@ -281,7 +301,16 @@ def provision(school_id, seed=True):
         conn.execute(f'SET search_path TO "{name}"')
         conn.execute(_read("school.sql"))
         if seed:
-            conn.execute(_read("seed.sql"))
+            # Loaded with the journal suppressed. The seed is the same 252 rows
+            # in every school's database and on every desktop, carrying the
+            # same derived identities, so there is nothing for either side to
+            # be told — and 252 journal entries about them would be the first
+            # page of every new machine's first pull. See edusoft_journal().
+            conn.execute("SELECT set_config('edusoft.source', 'seed', false)")
+            try:
+                conn.execute(_read("seed.sql"))
+            finally:
+                conn.execute("SELECT set_config('edusoft.source', '', false)")
         # The school's own id, written inside its own database.
         #
         # `schema_name` is deliberately lossy — it has to be, because a schema
