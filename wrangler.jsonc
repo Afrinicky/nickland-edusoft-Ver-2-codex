@@ -1,0 +1,103 @@
+{
+  // Nickland Edusoft Cloud — on Cloudflare.
+  //
+  // The service is FastAPI and psycopg against Neon, so it cannot run on
+  // Workers, which execute JavaScript in V8 and have no Python runtime or raw
+  // TCP. It runs as a Cloudflare CONTAINER: the same image Fly and Render
+  // build, fronted by a small Worker that forwards every request to it.
+  //
+  //   deploy:   npx wrangler deploy
+  //   logs:     npx wrangler tail
+  //   secrets:  npx wrangler secret put DATABASE_URL     (and the rest — see
+  //             docs/CLOUDFLARE.md; the service refuses to boot without them)
+  //
+  // The build context is the REPOSITORY ROOT, which is why this file is here
+  // and not in cloud-python/: the image also builds the teachers' and parents'
+  // app out of mobile/, so one address is the whole product rather than an API
+  // endpoint. A wrangler config inside cloud-python/ would leave mobile/
+  // outside the context and the build would fail on its first COPY.
+  //
+  // ── One container, not one per school ──────────────────────────────────
+  //
+  // An earlier plan had a container per school. The numbers say no: memory and
+  // disk are billed on PROVISIONED size for every hour an instance is awake,
+  // so fifty always-warm instances is fifty times the bill for a service whose
+  // real load is a few hundred people. And the isolation that plan was buying
+  // is already there and does not depend on it — every school is its own
+  // Postgres schema with `search_path` pinned to it, so two schools are never
+  // in the same table (cloud-python/app/school/db.py). The container holds no
+  // school data at all; its disk is reset to the image every time it sleeps.
+  //
+  // See docs/CLOUDFLARE.md for the arithmetic and for when to revisit this.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nickland-edusoft-cloud",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "containers": [
+    {
+      // class_name must name a Durable Object class exported by the Worker.
+      // The Durable Object is the container's handle: it starts it, waits for
+      // it to answer, forwards requests and decides when it may sleep.
+      "class_name": "EdusoftCloud",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./cloud-python/Dockerfile"
+        }
+      },
+      "observability": { "logs": { "enabled": true } }
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "EDUSOFT", "class_name": "EdusoftCloud" }
+    ]
+  },
+
+  "exports": {
+    "EdusoftCloud": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Not secrets — these are safe to read. Everything that is a secret goes in
+  // with `wrangler secret put` and never into this file: DATABASE_URL,
+  // PORTAL_SECRET, PLATFORM_ADMIN_KEY, LICENCE_SIGNING_KEY,
+  // BILLING_CRON_SECRET, PLATFORM_PAYSTACK_SECRET.
+  "vars": {
+    "PORT": "8080",
+    // One uvicorn worker, not two. The container is billed on provisioned
+    // memory for every hour it is awake, and a second worker is a second copy
+    // of the interpreter for a service whose concurrency ceiling is the single
+    // Neon connection pool underneath it.
+    "WEB_CONCURRENCY": "1"
+  },
+
+  // The whole product on one origin: the school application, the teachers' and
+  // parents' app, the website and the console. Hostname decides which a
+  // request gets (cloud-python/app/site.py), so the wildcard is what makes
+  // every enrolled school reachable at <school-id>.edusoft.gh with nothing
+  // further to configure.
+  //
+  // Uncomment once the zone is on Cloudflare and the DNS records exist. Until
+  // then the service is reachable on its workers.dev address, which is enough
+  // to enrol a school and to point a desktop at.
+  // "routes": [
+  //   { "pattern": "edusoft.gh", "custom_domain": true },
+  //   { "pattern": "*.edusoft.gh/*", "zone_name": "edusoft.gh" }
+  // ],
+
+  // The two scheduled jobs the service needs, run by Cloudflare rather than by
+  // a separate cron box holding a key. Both POST to routes the service already
+  // authenticates with BILLING_CRON_SECRET, so this adds no new way in — and
+  // both do nothing at all for a school that has not configured text messages
+  // or a subscription, so they are safe to schedule before anybody has.
+  //
+  // Every ten minutes: push whatever messages a school has queued.
+  // 02:17 nightly: the billing run. Not 02:00 — everybody's cron runs on the
+  // hour, and a renewal reminder is not worth queueing behind them.
+  "triggers": { "crons": ["*/10 * * * *", "17 2 * * *"] },
+
+  "placement": { "mode": "smart" }
+}

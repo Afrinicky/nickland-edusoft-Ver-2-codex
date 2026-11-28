@@ -9,6 +9,7 @@ export default function Cloud() {
   const showToast = useStore(s => s.showToast);
   const [st, setSt] = useState(null);
   const [form, setForm] = useState({ baseUrl: '', apiKey: '', schoolId: '' });
+  const [connect, setConnect] = useState({ portalUrl: '', email: '', password: '', label: '' });
   const [busy, setBusy] = useState(false);
   const [conflicts, setConflicts] = useState([]);
   const [showConflicts, setShowConflicts] = useState(false);
@@ -46,6 +47,27 @@ export default function Cloud() {
     } else showToast(r?.error || 'Could not queue the re-send', 'error');
     refresh();
   }
+  // Attaching an existing installation to the school's cloud environment.
+  //
+  // The first-run screen asks this too, but a school that has been running
+  // offline for months passed that screen long ago — so without this there is
+  // nowhere for it to say which school it is, and the one school that most
+  // needs to reach the cloud is the one that cannot.
+  async function activate() {
+    if (!connect.email || !connect.password) return showToast('Email and password are required', 'error');
+    setBusy(true);
+    const r = await window.api.licence.activate({
+      portalUrl: connect.portalUrl || form.baseUrl,
+      email: connect.email, password: connect.password,
+      label: connect.label || undefined,
+    });
+    setBusy(false);
+    if (!r?.ok) return showToast(r?.message || r?.error || 'Could not connect this computer', 'error');
+    setConnect({ portalUrl: '', email: '', password: '', label: '' });
+    showToast('Connected. This school\u2019s records will go up on the next sync.', 'success');
+    refresh();
+  }
+
   async function test() { setBusy(true); const r = await window.api.cloud.test(); setBusy(false); showToast(r.ok ? `Connected${r.school ? ' — ' + (r.school.name || r.school) : ''}` : (r.error || 'Failed'), r.ok ? 'success' : 'error'); }
   async function pushNow() { setBusy(true); const r = await window.api.cloud.pushNow(); setBusy(false); showToast(r.ok ? `Pushed ${r.pushed} update(s)` : (r.error || 'Push failed'), r.ok ? 'success' : 'error'); refresh(); }
   // "More to come" matters after a long outage: a school whose computer was off
@@ -96,6 +118,45 @@ export default function Cloud() {
       </div>
 
       <div className="card">
+        <h3 className="card-title">This computer</h3>
+        {st?.licence?.school_id || st?.school_id ? (
+          <div className="text-sm" style={{ lineHeight: 1.8 }}>
+            <div>School: <strong>{st.school_id || st.licence.school_id}</strong></div>
+            <div>Connected: <strong>{st?.last_journal_at ? fmtDate(st.last_journal_at) : 'not yet'}</strong></div>
+          </div>
+        ) : (
+          <>
+            <div className="form-row">
+              <div className="form-group">
+                <label className="label">Administrator email</label>
+                <input className="input" type="email" value={connect.email}
+                  onChange={e => setConnect({ ...connect, email: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label className="label">Password</label>
+                <input className="input" type="password" value={connect.password}
+                  onChange={e => setConnect({ ...connect, password: e.target.value })} />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label className="label">Portal URL</label>
+                <input className="input" value={connect.portalUrl}
+                  onChange={e => setConnect({ ...connect, portalUrl: e.target.value })}
+                  placeholder="https://api.nicklandedusoft.app" />
+              </div>
+              <div className="form-group">
+                <label className="label">Name for this computer</label>
+                <input className="input" value={connect.label}
+                  onChange={e => setConnect({ ...connect, label: e.target.value })} placeholder="Office PC" />
+              </div>
+            </div>
+            <button className="btn btn-primary" onClick={activate} disabled={busy}>Connect this computer</button>
+          </>
+        )}
+      </div>
+
+      <div className="card">
         <h3 className="card-title">Connection</h3>
         <div className="form-group">
           <label className="label">Portal URL</label>
@@ -124,6 +185,16 @@ export default function Cloud() {
           <div>Pending to send: <strong>{st?.pending ?? 0}</strong></div>
           <div>Last push: <strong>{st?.last_push_at ? fmtDate(st.last_push_at) : '—'}</strong></div>
           <div>Last pull: <strong>{st?.last_pull_at ? fmtDate(st.last_pull_at) : '—'}</strong></div>
+          <div>Records waiting to go up: <strong>{st?.journal?.pending_upload ?? 0}</strong></div>
+          {st?.journal?.waiting_to_apply > 0 && (
+            <div>Received, applying: <strong>{st.journal.waiting_to_apply}</strong></div>
+          )}
+          {st?.journal?.parked > 0 && (
+            <div style={{ color: 'var(--warning)' }}>Could not be applied: <strong>{st.journal.parked}</strong></div>
+          )}
+          {st?.adoption?.needed && (
+            <div>This school's existing records go up on the next sync.</div>
+          )}
           {st?.conflicts > 0 && (
             <div style={{ color: 'var(--warning)' }}>
               Kept this computer's version: <strong>{st.conflicts}</strong>{' '}
