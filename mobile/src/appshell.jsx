@@ -80,7 +80,9 @@ export function ModuleShell({ children }) {
 
   if (!ready) return <Loading label="Starting…" />;
   if (!token || !profile) return <Redirect href="/" />;
-  if (profile.role === 'parent') return <Redirect href="/parent" />;
+  // Not staff: there is no surface here for them since the parent portal was
+  // removed, so back to sign-in rather than to a route with nothing behind it.
+  if (profile.role === 'parent') return <Redirect href="/login" />;
 
   const school = brand.school?.name || profile.school?.name || 'Nickland Edusoft';
   const motto = brand.school?.motto || '';
@@ -218,7 +220,9 @@ export function RequireModule({ moduleKey, action = 'view', children }) {
 
   if (!ready) return <Loading label="Starting…" />;
   if (!token || !profile) return <Redirect href="/" />;
-  if (profile.role === 'parent') return <Redirect href="/parent" />;
+  // Not staff: there is no surface here for them since the parent portal was
+  // removed, so back to sign-in rather than to a route with nothing behind it.
+  if (profile.role === 'parent') return <Redirect href="/login" />;
   if (!mod) return <Redirect href="/app" />;
   if (!mod.always && !allows(profile, mod.module, action)) return <Redirect href={landingHref(profile)} />;
   return children;

@@ -170,8 +170,11 @@ def main():
     parent_token = pauth.sign_token({"school_id": sid, "parent_id": 1})
     ck("a parent token is refused by staff endpoints",
        c.get("/api/v1/staff/me", headers={"Authorization": "Bearer " + parent_token}).status_code == 401)
-    ck("a staff token is refused by parent endpoints",
-       c.get("/api/v1/portal/children", headers=hdr).status_code == 401)
+    # The parent endpoints are not refused any more — they are gone. The portal
+    # was removed for this release rather than switched off, so the strongest
+    # thing to assert is that there is nothing there to be refused BY.
+    ck("...and the parent endpoints it used to be refused by no longer exist",
+       c.get("/api/v1/portal/children", headers=hdr).status_code == 404)
 
     ck("classes list", c.get("/api/v1/staff/classes", headers=hdr).json()["classes"][0]["name"] == "Basic 5")
     ck("roster lists the class", len(c.get("/api/v1/staff/students", headers=hdr).json()["students"]) == 2)

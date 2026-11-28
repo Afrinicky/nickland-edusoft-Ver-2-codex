@@ -98,16 +98,21 @@ website are documented in **[`docs/SAAS_PLATFORM.md`](docs/SAAS_PLATFORM.md)**.
 
 ## 2. The service
 
-`cloud-python/` is a FastAPI service, and the image also builds the app.
-`render.yaml` and `fly.toml` are both in the repo; either host works. **Build
-from the repository root** — `cloud-python/Dockerfile` copies `mobile/`, so a
-build whose context is `cloud-python/` fails on the first COPY. Both config
-files already say so.
+`cloud-python/` is a FastAPI service, and the image also builds the app. It
+deploys to **Cloudflare Containers** — `wrangler.jsonc` and `cloudflare/worker.js`
+at the repository root, with the steps in [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
+**Build from the repository root** — `cloud-python/Dockerfile` copies `mobile/`,
+so a build whose context is `cloud-python/` fails on the first COPY, which is
+why the wrangler config sits at the root rather than beside the Dockerfile.
+
+(The Render and Fly configs that used to be here have been removed. The image
+is an ordinary container and still runs on either, but keeping two unused
+deployment descriptions in step with a third was work for nothing.)
 
 | Variable | | |
 |---|---|---|
 | `DATABASE_URL` | required | the pooled Neon string, with `?sslmode=require` |
-| `PORTAL_SECRET` | required | `openssl rand -hex 32`. Signs parent and teacher sessions — **changing it signs everyone out** |
+| `PORTAL_SECRET` | required | `openssl rand -hex 32`. Signs staff sessions — **changing it signs everyone out** |
 | `PLATFORM_ADMIN_KEY` | for enrolment | 24 characters or more, or it is treated as unset and the platform routes answer 404 |
 | `PORTAL_BASE_DOMAIN` | for addresses | the domain schools live under; see below |
 | `LICENCE_SIGNING_KEY` | **required** | Ed25519 private key, base64. The service refuses to start without it. Anybody holding it can mint a licence for any school for ever — keep it out of the repository, out of the database and out of your shell history |

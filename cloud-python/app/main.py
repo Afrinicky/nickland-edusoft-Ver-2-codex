@@ -18,8 +18,6 @@ from . import billing
 from . import billing_api
 from . import integrations_api
 from . import office
-from . import payments as cloud_payments
-from . import parent_api
 from . import school_api
 from . import desk_api
 from . import portal_auth as pauth
@@ -257,14 +255,11 @@ def create_app(store=None) -> FastAPI:
     # The office application's own contract — the same browser build a school's
     # computer serves at /desk, pointed here instead. See app/desk_api.py.
     app.include_router(desk_api.router)
-    # The parent/student portal is off for this release — see app/release.py
-    # for why it is a flag and not a deletion. The webhook router stays
-    # mounted either way: it carries the payment-gateway callback, which is how
-    # money a school has already taken gets confirmed, and dropping it would
-    # lose settlements rather than hide a surface.
-    if release.parent_portal_enabled():
-        app.include_router(parent_api.router)
-    app.include_router(parent_api.webhook_router)
+    # The parent/student portal is gone for this release — see app/release.py
+    # and the note further down where its routes used to be. Its payment
+    # webhook went with it: it settled the payment intents a PARENT created,
+    # and no parent creates one now. A school's own gateway callbacks are
+    # unaffected and still arrive at /api/v1/payments/webhook/{school_id}.
 
     if os.environ.get("EDUSOFT_QUIET_BOOT") != "1":
         boot_report(app.state.store)
@@ -314,26 +309,10 @@ def create_app(store=None) -> FastAPI:
             raise HTTPException(status_code=401, detail={"ok": False, "error": "invalid school key"})
         return school
 
-    def require_parent(authorization):
-        token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-        claims = pauth.verify_token(token) if token else None
-        # A staff token must never open a parent endpoint. Without the explicit
-        # check it would fall through to a lookup for a missing parent_id,
-        # which is the kind of thing that matches one day by accident.
-        if not claims or claims.get("role") == "staff" or not claims.get("parent_id"):
-            raise HTTPException(status_code=401, detail={"ok": False, "error": "Please sign in."})
-        rec = next((s["payload"] for s in S().list_snapshots(claims["school_id"], "parent_auth")
-                    if s["payload"] and s["payload"].get("parent_id") == claims["parent_id"]), None)
-        if not rec or not rec.get("is_active"):
-            raise HTTPException(status_code=401, detail={"ok": False, "error": "Account unavailable."})
-        return claims, rec
-
     # ── Website ──
-    # The legacy hand-written parent page, kept reachable by name so a school
-    # can be pointed back at it if the new app misbehaves.
-    @app.get("/legacy", response_class=HTMLResponse)
-    def legacy_site():
-        return HTMLResponse(SITE)
+    # `/legacy` was the hand-written parent page, kept reachable by name in
+    # case the app misbehaved. It went with the portal: a fallback for a
+    # surface that no longer exists is a page nobody can use.
 
     def _interface(request):
         """Which of the platform's three faces this request is for.
@@ -363,7 +342,8 @@ def create_app(store=None) -> FastAPI:
         })
 
     @app.get("/", response_class=HTMLResponse)
-    @app.get("/portal", response_class=HTMLResponse)
+    # `/portal` was the parent entrance to the same bundle and is gone with the
+    # portal. `/app` stays: it is the teachers' and staff app.
     @app.get("/app", response_class=HTMLResponse)
     def site(request: Request):
         wanted = _interface(request) if request.url.path == "/" else None
@@ -455,71 +435,33 @@ def create_app(store=None) -> FastAPI:
             out["school_id"] = sid
         return out
 
-    @app.get("/api/v1/portal/schools")
-    def schools(request: Request):
-        return {"ok": True, "schools": _only(S().list_schools(), _host_school(request))}
-
-    # ── One school's identity ──
-    # Public, and answered before anyone signs in: a parent opening the portal
-    # should see their own school's crest and name, not a generic page. The
-    # desktop projects this (see electron/server/sync/outbox.js
-    # `enqueueSchoolProfile`), so the portal and the app on the school Wi-Fi
-    # draw the same crest and offer the same contact numbers.
+    # ── The parent portal lived here ──────────────────────────────────────
     #
-    # A school that has not yet pushed one falls back to its name, which is all
-    # the portal has ever had — no worse than before, and never an error.
-    @app.get("/api/v1/portal/branding")
-    def portal_branding(school_id: str = ""):
-        if not school_id:
-            return _err(400, "school_id is required")
-        name = next((s["name"] for s in S().list_schools() if str(s["school_id"]) == str(school_id)), None)
-        if name is None:
-            return _err(404, "Unknown school")
-        rec = next((s["payload"] for s in S().list_snapshots(school_id, "school_profile")
-                    if s.get("payload")), None)
-        if not rec:
-            return {"ok": True, "school": {"name": name}, "contact": {}, "logo": None,
-                    "currency": "GHS", "theme": {}}
-        school = dict(rec.get("school") or {})
-        school.setdefault("name", name)
-        return {
-            "ok": True,
-            "school": school,
-            "contact": rec.get("contact") or {},
-            "logo": rec.get("logo"),
-            "currency": rec.get("currency") or "GHS",
-            # The colours the school chose on its own desktop, projected up with
-            # the crest. A portal that draws the school's badge in somebody
-            # else's violet is a portal parents do not trust.
-            "theme": rec.get("theme") or {},
-        }
+    # Fifteen routes and their helper, removed for this release rather than
+    # switched off behind a flag. Off still cost something: the code shipped in
+    # the image, the routes were built at boot, and the snapshots behind them
+    # were projected up from every school's desktop on every sync, for a
+    # surface nobody could open.
+    #
+    # The school's parent RECORDS are untouched — `parents` and
+    # `parent_students` keep every row and Settings -> Mobile App still
+    # provisions accounts — so bringing the portal back is writing the screens
+    # again, not recovering data.
+    #
+    # `/api/v1/portal/schools` went with them. It listed the schools on the
+    # deployment to an unauthenticated caller so a parent could pick their own,
+    # and with no parent to pick there is no reason to answer it.
 
-    @app.post("/api/v1/portal/login")
-    async def login(request: Request):
-        body = await _json(request)
-        if not body.get("school_id") or not body.get("identifier") or not body.get("password"):
-            return _err(400, "school, identifier and password are required")
-        if ratelimit.limited(request, "parent", body.get("identifier")):
-            return _err(429, "Too many attempts. Try again shortly.")
-        auths = S().list_snapshots(body["school_id"], "parent_auth")
-        np = pauth.norm_phone(body["identifier"])
-        em = str(body["identifier"]).strip().lower()
-        rec = next((a["payload"] for a in auths if a["payload"] and a["payload"].get("is_active")
-                    and (pauth.norm_phone(a["payload"].get("phone")) == np
-                         or (a["payload"].get("email") or "").lower() == em)), None)
-        if not rec or not pauth.verify_password(body["password"], rec.get("password_hash")):
-            return _err(401, "Invalid credentials.")
-        token = pauth.sign_token({"school_id": body["school_id"], "parent_id": rec["parent_id"]})
-        return {"ok": True, "token": token,
-                "parent": {"full_name": rec.get("full_name"), "phone": rec.get("phone"), "email": rec.get("email")}}
-
-    # ── One sign-in box (public) ──
-    # The app used to ask "parent or staff?" before it asked who you were.
-    # Nobody answers that at a school gate, and getting it wrong reads as a
-    # wrong password. A staff username is matched first, then a parent's phone
-    # or email, and the reply says which surface the account belongs to. A match
-    # ends it, so an account is never authenticated twice against two different
-    # passwords.
+    # ── One sign-in box ──────────────────────────────────────────────────
+    #
+    # Staff only now. It used to match a staff username and then, failing
+    # that, a parent's phone or email, because nobody at a school gate answers
+    # "are you a parent or a member of staff?". With one table to match
+    # against, a failure is simply a failure.
+    #
+    # Kept rather than removed with the portal around it: this is the route the
+    # phone app signs in through in cloud mode, and it sat between two parent
+    # routes only by accident of where it was written.
     @app.post("/api/v1/signin")
     async def signin(request: Request):
         body = await _json(request)
@@ -536,216 +478,10 @@ def create_app(store=None) -> FastAPI:
                     "user": {"id": staff_rec["user_id"], "full_name": staff_rec.get("full_name"),
                              "username": staff_rec.get("username")}}
 
-        auths = S().list_snapshots(body["school_id"], "parent_auth")
-        np = pauth.norm_phone(identifier)
-        em = identifier.lower()
-        rec = next((a["payload"] for a in auths if a["payload"] and a["payload"].get("is_active")
-                    and (pauth.norm_phone(a["payload"].get("phone")) == np
-                         or (a["payload"].get("email") or "").lower() == em)), None)
-        if rec and pauth.verify_password(body["password"], rec.get("password_hash")):
-            return {"ok": True, "role": "parent",
-                    "token": pauth.sign_token({"school_id": body["school_id"], "parent_id": rec["parent_id"]}),
-                    "parent": {"full_name": rec.get("full_name"), "phone": rec.get("phone"),
-                               "email": rec.get("email")}}
-
-        # One message for both tables. Saying "that username exists but the
-        # password is wrong" tells an outsider which accounts are real.
+        # Deliberately the same message whether the account exists or the
+        # password is wrong. Saying which tells an outsider that an account is
+        # real, and the throttle above is what makes guessing expensive.
         return _err(401, "Those details did not match an account. Check and try again.")
-
-    # ── Parent-token portal ──
-    @app.get("/api/v1/portal/me")
-    def me(authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        return {"ok": True, "parent": {"full_name": rec.get("full_name"), "phone": rec.get("phone"), "email": rec.get("email")},
-                "school": S().get_school(claims["school_id"])}
-
-    @app.get("/api/v1/portal/children")
-    def children(authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        # A withdrawn pupil is pushed up as a tombstone: the row stays so its
-        # version keeps counting, but its payload is emptied. Skipping the empty
-        # ones is what actually removes the child from the parent's app — and it
-        # is a skip rather than a `null` in the list, which is what the app would
-        # otherwise be handed and would draw as a blank card.
-        by_key = {s["entity_key"]: s["payload"]
-                  for s in S().list_snapshots(claims["school_id"], "student_snapshot")
-                  if s.get("payload")}
-        kids = [by_key[k] for k in (rec.get("student_keys") or []) if k in by_key]
-        return {"ok": True, "children": kids}
-
-    # ── A report card, with the school's computer off ───────────────────
-    # The desktop publishes the finished document for a term that has ENDED
-    # (see electron/server/sync/outbox.js). A closed term's card does not
-    # change, so it is projected once; the current term's is never projected at
-    # all, and asking for it still says the school's computer is needed — which
-    # is the truth rather than a stale document with this morning's marks
-    # missing from it.
-    @app.get("/api/v1/portal/report-card")
-    def portal_report_card(student_id: str = "", term_id: str = "",
-                           authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        if not student_id or f"student:{student_id}" not in set(rec.get("student_keys") or []):
-            return _err(403, "Not your child.")
-
-        cards = [s for s in S().list_snapshots(claims["school_id"], "report_card")
-                 if s.get("payload")
-                 and str((s["payload"] or {}).get("student_id")) == str(student_id)]
-        if term_id:
-            cards = [c for c in cards if str(c["payload"].get("term_id")) == str(term_id)]
-        if not cards:
-            return _err(404, "No report card has been published for this child yet. "
-                             "Report cards become available once the term has ended.")
-        # Newest first, so asking without a term gets the most recent one.
-        cards.sort(key=lambda c: str((c["payload"] or {}).get("generated_at") or ""), reverse=True)
-        p = cards[0]["payload"]
-        return {"ok": True, "student_id": p.get("student_id"), "term_id": p.get("term_id"),
-                "term_label": p.get("term_label"), "student_name": p.get("student_name"),
-                "generated_at": p.get("generated_at"), "document": p.get("document")}
-
-    @app.get("/api/v1/portal/report-cards")
-    def portal_report_cards(student_id: str = "", authorization: str = Header(None)):
-        """Which terms have a card waiting, without shipping the documents."""
-        claims, rec = require_parent(authorization)
-        mine = set(rec.get("student_keys") or [])
-        out = []
-        for s in S().list_snapshots(claims["school_id"], "report_card"):
-            p = s.get("payload") or {}
-            if f"student:{p.get('student_id')}" not in mine:
-                continue
-            if student_id and str(p.get("student_id")) != str(student_id):
-                continue
-            out.append({"student_id": p.get("student_id"), "term_id": p.get("term_id"),
-                        "term_label": p.get("term_label"),
-                        "student_name": p.get("student_name"),
-                        "generated_at": p.get("generated_at")})
-        out.sort(key=lambda c: str(c.get("generated_at") or ""), reverse=True)
-        return {"ok": True, "report_cards": out}
-
-    @app.get("/api/v1/portal/announcements")
-    def announcements(authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        mine = set(rec.get("student_keys") or [])
-        items = [s["payload"] for s in S().list_snapshots(claims["school_id"], "announcement")
-                 if s["payload"] and s["payload"].get("is_active")
-                 and (s["payload"].get("audience") == "all"
-                      or (s["payload"].get("audience") == "student" and f"student:{s['payload'].get('student_id')}" in mine))]
-        items.sort(key=lambda a: str(a.get("created_at")), reverse=True)
-        return {"ok": True, "announcements": items}
-
-    @app.get("/api/v1/portal/receipts")
-    def receipts(authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        mine = set(rec.get("student_keys") or [])
-        rcs = [s["payload"] for s in S().list_snapshots(claims["school_id"], "receipt")
-               if s["payload"] and f"student:{s['payload'].get('student_id')}" in mine]
-        rcs.sort(key=lambda r: str(r.get("date")), reverse=True)
-        return {"ok": True, "receipts": rcs}
-
-    @app.get("/api/v1/portal/messages")
-    def messages(authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        threads = [s["payload"] for s in S().list_snapshots(claims["school_id"], "message_thread")
-                   if s["payload"] and s["payload"].get("parent_id") == claims["parent_id"]]
-        threads.sort(key=lambda t: str(t.get("last_message_at") or ""), reverse=True)
-        return {"ok": True, "threads": threads}
-
-    # ── Settling a bill over the internet ──
-    # What the parent's app asks before it draws the screen: is there a gateway
-    # here at all, what is owed, and what the school's own channels are for a
-    # school that has not switched one on.
-    @app.get("/api/v1/portal/payment-options")
-    def payment_options(student_id: str = None, authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        if not student_id or f"student:{student_id}" not in set(rec.get("student_keys") or []):
-            return _err(403, "Not your child.")
-        child = next((s["payload"] for s in S().list_snapshots(claims["school_id"], "student_snapshot")
-                      if s["entity_key"] == f"student:{student_id}"), None)
-        profile = next((s["payload"] for s in S().list_snapshots(claims["school_id"], "school_profile")
-                        if s.get("payload")), {}) or {}
-        fees = (child or {}).get("fees") or {}
-        contact = profile.get("contact") or {}
-        return {
-            "ok": True,
-            "balance": float(fees.get("balance") or 0),
-            "currency": profile.get("currency") or "GHS",
-            "online": cloud_payments.availability(S(), claims["school_id"]),
-            "offline": {
-                "declare": True,
-                "whatsapp": contact.get("whatsapp") or contact.get("phone") or "",
-                "phone": contact.get("phone") or "",
-            },
-        }
-
-    @app.post("/api/v1/portal/pay")
-    async def portal_pay(request: Request, authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        if ratelimit.limited(request, "pay", str(claims["parent_id"])):
-            return _err(429, "Too many attempts. Try again shortly.")
-        body = await _json(request)
-        return _send(cloud_payments.create_checkout(
-            S(), claims["school_id"], claims["parent_id"], body.get("student_id"),
-            body.get("amount"), rec.get("email"), set(rec.get("student_keys") or [])))
-
-    # Where the app comes back to. It does not take the app's word that the
-    # payment worked — it asks the gateway. So a phone that never returns costs
-    # nothing: the webhook settles it regardless.
-    @app.get("/api/v1/portal/payments/{reference}")
-    def portal_payment_status(reference: str, authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        return _send(cloud_payments.status(S(), claims["school_id"], reference,
-                                           set(rec.get("student_keys") or [])))
-
-    # A payment made at the bank, declared. Not a payment: a message with a
-    # number on it, which the office confirms against its own statement. It
-    # reaches the desktop as a pending intent and nothing more.
-    @app.post("/api/v1/portal/declare-payment")
-    async def portal_declare(request: Request, authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        body = await _json(request)
-        student_id = str(body.get("student_id") or "")
-        if not student_id or f"student:{student_id}" not in set(rec.get("student_keys") or []):
-            return _err(403, "Not your child.")
-        try:
-            amount = float(body.get("amount"))
-        except (TypeError, ValueError):
-            amount = 0
-        if amount <= 0:
-            return _err(400, "Enter the amount you paid.")
-        reference = str(body.get("reference") or "").strip()[:80]
-        if not reference:
-            return _err(400, "Enter the transaction or deposit reference, so the office can find it.")
-        if ratelimit.limited(request, "declare", str(claims["parent_id"])):
-            return _err(429, "Too many attempts. Try again shortly.")
-        channel = body.get("channel")
-        S().enqueue_change(claims["school_id"], {
-            "type": "payment_declared",
-            "payload": {
-                "student_id": student_id, "parent_id": claims["parent_id"], "amount": amount,
-                "channel": channel if channel in ("bank", "mobile_money", "cash") else "bank",
-                "reference": reference, "notes": str(body.get("notes") or "")[:300],
-                "declared_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            },
-        })
-        return {"ok": True,
-                "message": "The office has it. Your account updates once they confirm it against the school’s statement."}
-
-    @app.post("/api/v1/portal/profile")
-    async def profile(request: Request, authorization: str = Header(None)):
-        claims, rec = require_parent(authorization)
-        body = await _json(request)
-        patch = {}
-        if isinstance(body.get("full_name"), str):
-            patch["full_name"] = body["full_name"]
-        if isinstance(body.get("email"), str):
-            patch["email"] = body["email"]
-        if not patch:
-            return _err(400, "Nothing to update.")
-        S().upsert_snapshot(claims["school_id"], {
-            "entity_type": "parent_auth", "entity_key": f"parent:{claims['parent_id']}",
-            "uuid": rec.get("uuid"), "op": "upsert", "version": (rec.get("version") or 1) + 1,
-            "payload": {**rec, **patch}})
-        S().enqueue_change(claims["school_id"], {"type": "parent_update", "payload": {"parent_id": claims["parent_id"], **patch}})
-        return {"ok": True}
 
     # ── School-key: sync ──
     # ── Staff: what lets a teacher work with the school's desktop switched off ──
@@ -1496,33 +1232,19 @@ def create_app(store=None) -> FastAPI:
             return _err(404, "That school has no database here.")
         return {"ok": True, **sync_lib.status(db)}
 
-    # ── The gateway's webhook (public by necessity) ──
-    # The gateway has no account here, so this route is open — and therefore
-    # the most carefully guarded one in the service. The signature is checked
-    # over the RAW bytes against the school's own secret before the body is
-    # believed about anything, a bad one is answered 401 and nothing else, and
-    # the amount is never read from the body: settlement asks the gateway
-    # directly. See app/payments.py.
-    @app.post("/api/v1/payments/webhook/{school_id}")
-    async def payment_webhook(school_id: str, request: Request):
-        raw = (await request.body()).decode("utf-8", "replace")
-        cfg = cloud_payments.config(S(), school_id)
-        if not cfg:
-            return _err(401, "Unauthorized")
-        headers = {k.lower(): v for k, v in request.headers.items()}
-        # A provider that signs must sign. A provider that does not sign at all
-        # — Hubtel, ExpressPay — cannot be refused on that basis, so its
-        # delivery is treated as "go and ask", and `settle` asks. The amount has
-        # never been read from a webhook body here and still is not.
-        if cfg["signed_callbacks"] and not cloud_payments.verify_webhook(cfg, raw, headers):
-            return _err(401, "Unauthorized")
-        delivery = cloud_payments.read_webhook(cfg, raw, headers)
-        if delivery.get("reference") and delivery.get("status") in ("succeeded", "check"):
-            try:
-                cloud_payments.settle(S(), school_id, delivery["reference"])
-            except Exception:                            # pragma: no cover
-                pass
-        return {"ok": True}
+    # ── A school's own gateway webhook lived here ──────────────────────
+    #
+    # It settled the payments a PARENT started through the portal, and no
+    # parent starts one now. Removed with the portal rather than left open:
+    # it was a public, unauthenticated route — the most exposed one in the
+    # service — kept alive to settle something nobody can begin.
+    #
+    # A school taking fees at its own counter is unaffected. That has always
+    # been the desktop's own route (electron/server/payments_api.js), against
+    # the school's own key, and it is still there.
+    #
+    # NICKLAND's gateway webhook, for a school paying its subscription, is the
+    # route below and is a different thing entirely.
 
     # ── The platform's OWN gateway webhook ──────────────────────────────
     # Not the route above. That one is a SCHOOL taking fees from a parent, with

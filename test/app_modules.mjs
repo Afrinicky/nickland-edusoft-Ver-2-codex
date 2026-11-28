@@ -24,7 +24,8 @@ import {
   allows, isSuperAdmin, featureOn, visibleModules, visibleTabs, visibleSubs, firstTab,
   activeModule, landingHref, bottomBar, quickActions, groupModules, moduleByKey,
 } from '../mobile/src/modules.js';
-import { PORTAL_NAV, visibleNav } from '../mobile/src/nav.js';
+import { PORTAL_NAV } from '../mobile/src/nav.js';
+import { PORTALS } from '../mobile/src/portals.js';
 
 let pass = 0, fail = 0;
 const ck = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? '✓' : '✗') + ' ' + name); };
@@ -181,7 +182,11 @@ ck('and the staff attendance tab follows that switch',
 // ── where sign-in lands everybody ───────────────────────────────────────────
 ck('everybody lands on Home — there is no portal to choose any more',
   landingHref(teacher) === '/app' && landingHref(bursar) === '/app' && landingHref(superAdmin) === '/app');
-ck('a parent has their own app inside this one', landingHref({ role: 'parent' }) === '/parent');
+// The parent portal is gone for this release. An account that is not staff
+// reaches nothing here, so it is sent back to sign in rather than to a route
+// with nothing behind it.
+ck('an account that is not staff is sent back to sign in, not to a dead route',
+  landingHref({ role: 'parent' }) === '/login');
 
 // ── the phone's bottom bar ──────────────────────────────────────────────────
 const bar = (who) => bottomBar(visibleModules(who), who);
@@ -241,13 +246,16 @@ ck('...and everybody else sees those same headings in those same places, minus t
 ck('everything visible is placed in some group',
   groupModules(all).flatMap(g => g.items).length === all.length);
 
-// ── the parent's app, which is not a module list ────────────────────────────
-// A parent is not a member of staff and never was: they have their own
-// navigation, and it is the one part of the portal era that stays.
-ck('a parent still has their own navigation',
-  PORTAL_NAV.parent && PORTAL_NAV.parent.items.length > 0);
-ck('...and it is drawn without asking the permission map anything',
-  visibleNav(PORTAL_NAV.parent.items, { role: 'parent' }).length === PORTAL_NAV.parent.items.length);
+// ── the parent's app, which is no longer here ───────────────────────────────
+// A parent had their own navigation, drawn without asking the permission map
+// anything, because a parent is not a member of staff and never was. The
+// portal is gone for this release and the navigation went with it — asserted,
+// because a PORTAL_NAV entry left behind would draw a menu to screens that do
+// not exist.
+ck('the parent navigation is gone with the portal',
+  !PORTAL_NAV.parent && Object.keys(PORTAL_NAV).length === 0);
+ck('...and no portal in the list claims a parent home',
+  !PORTALS.some(p => p.key === 'parent'));
 
 // ── the rule, stated once ───────────────────────────────────────────────────
 ck('nothing is ever drawn that the account may not open',

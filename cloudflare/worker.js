@@ -156,15 +156,19 @@ export default {
    *  curl from a cron box would call.
    *
    *  Add to wrangler.jsonc when the schedules are wanted:
-   *    "triggers": { "crons": ["*\/10 * * * *", "17 2 * * *"] }
-   *  The ten-minute one pushes whatever text messages a school has queued; the
+   *    "triggers": { "crons": ["23 * * * *", "23 2 * * *"] }
+   *  The hourly one pushes whatever text messages a school has queued; the
    *  nightly one is the billing run. Neither does anything for a school that
    *  has not configured them, so both are safe to schedule before anybody has.
+   *
+   *  Hourly rather than every ten minutes on purpose: each firing wakes the
+   *  container, and a ten-minute schedule against a ten-minute idle timeout
+   *  means it never sleeps. See the note in wrangler.jsonc.
    */
   async scheduled(event, env, ctx) {
     const secret = env.BILLING_CRON_SECRET;
     if (!secret) return;                    // not configured: nothing to run
-    const nightly = event.cron === '17 2 * * *';
+    const nightly = event.cron === '23 2 * * *';
     const path = nightly
       ? '/api/v1/admin/cron/billing-run'
       : '/api/v1/admin/cron/notifications';

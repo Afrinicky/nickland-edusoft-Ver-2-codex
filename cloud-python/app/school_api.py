@@ -33,7 +33,7 @@ from .billing import entitlements
 from .school import (academics, admin, calendar as school_calendar, canteen,
                      communications, dashboards, db as sdb, exams, fees,
                      office,
-                     finance, homework, payments, payroll, security, session,
+                     finance, homework, payroll, security, session,
                      staff, stores, students, timetable, uploads)
 from .school import media
 

@@ -276,18 +276,26 @@ def main():
     # made the whole subdomain design a helper function: a parent opening
     # their school's address got every school on the platform and a picker.
     #
-    # The list is read from /portal/schools rather than /info because /info
-    # answers from the PROVISIONED schemas when this suite is run with a real
-    # DATABASE_URL — a different register, and not the one under test here.
+    # The list used to be read from /portal/schools, which was the parent's
+    # school picker and went with the portal. /info answers the same question
+    # — it does the same host filtering on the same list — with one wrinkle:
+    # run against a real DATABASE_URL it answers from the PROVISIONED schemas
+    # instead, which is a different register and not the one under test. So
+    # that lookup is stubbed out for this block, and /info falls back to the
+    # store this test actually built.
     print("\nA school's own address, asked over HTTP")
     s7 = MemoryStore()
     s7.add_school("ave-maria", "Ave Maria School", "sk_ave")
     s7.add_school("st-johns", "St John's School", "sk_john")
     app7 = TestClient(create_app(s7), raise_server_exceptions=False)
 
+    from app.school import db as _school_db
+    _real_provisioned = _school_db.provisioned
+    _school_db.provisioned = lambda: []
+
     def ids_at(host, header="host"):
         return sorted(s["school_id"] for s in
-                      app7.get("/api/v1/portal/schools", headers={header: host}).json()["schools"])
+                      app7.get("/api/v1/info", headers={header: host}).json()["schools"])
 
     ck("a school's address answers with that school alone",
        ids_at("ave-maria.nickland.edu.gh") == ["ave-maria"], ids_at("ave-maria.nickland.edu.gh"))
@@ -306,10 +314,12 @@ def main():
        ids_at("ave-maria.evil.com") == ["ave-maria", "st-johns"])
     ck("an address for a school that is not enrolled lists NOBODY",
        ids_at("not-a-school.nickland.edu.gh") == [],
-       "a typo must not hand a parent somebody else's school")
+       "a typo must not hand somebody else's school to whoever typed it")
     ck("...and says so as an answer, not as an error",
-       app7.get("/api/v1/portal/schools",
+       app7.get("/api/v1/info",
                 headers={"host": "not-a-school.nickland.edu.gh"}).status_code == 200)
+
+    _school_db.provisioned = _real_provisioned
 
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0

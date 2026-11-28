@@ -144,12 +144,9 @@ def main():
         ("billing/provider.py", "paystack"):
             "PLATFORM_PAYSTACK_* predate the registry and still work; and Paystack "
             "is the only one of the four with a refund API.",
-        ("payments.py", "paystack"):
-            "A desktop that pushed the old Paystack-shaped fields is read as Paystack.",
-        ("payments.py", "expresspay"):
-            "ExpressPay alone identifies a payment by a token it mints.",
-        ("school/payments.py", "paystack"): "As above.",
-        ("school/payments.py", "expresspay"): "As above.",
+        # `payments.py` and `school/payments.py` were here. Both settled the
+        # payments a PARENT started through the portal, and both went with it.
+        # A school taking fees at its own counter is the desktop's own route.
         ("school/integrations.py", "paystack"):
             "The legacy paystack_secret_key settings are kept in step so a school "
             "set up before this screen existed keeps working.",
@@ -229,21 +226,16 @@ def main():
     ck("the credentials are stored", stored["credentials"]["secret_key"] == "sk_live_abcd1234")
     ck("...and start out untested", stored.get("verified_at") is None)
 
-    cfg = __import__("app.payments", fromlist=["config"]).config(store, sid)
-    ck("the thin cloud resolves them to an adapter", cfg and cfg["gateway"] == "paystack")
-    ck("...and never hands the secret to a parent's app",
-       "sk_live_abcd1234" not in str(__import__("app.payments", fromlist=["availability"])
-                                     .availability(store, sid)))
-
-    print("\nA desktop that pushed the old Paystack-shaped fields still works")
-    legacy = "legacy-" + uuid.uuid4().hex[:8]
-    store.create_school(name="Legacy", school_id=legacy)
-    store.set_payment_config(legacy, {"gateway": "paystack", "secret": "sk_old_9999",
-                                      "public_key": "pk_old", "currency": "GHS"})
-    old_cfg = __import__("app.payments", fromlist=["config"]).config(store, legacy)
-    ck("a configuration from before multi-gateway is read as Paystack",
-       old_cfg and old_cfg["gateway"] == "paystack", old_cfg)
-    ck("...with its key intact", old_cfg["settings"].cred("secret_key") == "sk_old_9999")
+    # Four assertions stood here about app/payments.py resolving a school's
+    # stored credentials to an adapter, and about a configuration written
+    # before multi-gateway still being read as Paystack. That module settled
+    # the payments a PARENT started through the portal and went with it, so
+    # the assertions went too rather than being kept pointed at nothing.
+    #
+    # What a school STORES is still asserted above and below: the credentials
+    # are kept, they start untested, changing a key un-tests them, and the
+    # Test button reaches each provider. A school taking fees at its own
+    # counter has always been the desktop's own route.
 
     print("\nChanging a key un-tests it")
     store.mark_payment_verified(sid, "Paystack accepted the key.")

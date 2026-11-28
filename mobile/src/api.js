@@ -273,29 +273,14 @@ export const api = {
   // Public
   info: () => request('/info'),
 
-  // ── One sign-in box, whichever surface this is ────────────────────────────
-  // Nobody at a school gate answers "are you a parent or a member of staff?".
-  // The credential decides: a staff username is tried first, then a parent's
-  // phone or email, and the reply says which surface the account belongs to.
-  // A match ends it, so an account is never authenticated twice against two
-  // different passwords.
-  //
-  // In `online` mode those are two different services, so the app does the
-  // ordering the other two modes do on the server.
+  // ── One sign-in box ───────────────────────────────────────────────────────
+  // Staff only. The box used to try a staff username and then a parent's phone
+  // or email, because nobody at a school gate answers "are you a parent or a
+  // member of staff?". The parent half is gone with the portal, so there is
+  // one table to match against and a failure is simply a failure.
   async onlineSignIn(schoolId, identifier, password) {
-    try {
-      const staff = await school.signIn(schoolId, identifier, password);
-      if (staff && staff.ok) return { ...staff, role: 'staff' };
-    } catch (e) {
-      // 401 means "not a staff account with that password" — try the parents.
-      // Anything else is a real failure and should not be masked by a second
-      // attempt against a different table.
-      if (e.status && e.status !== 401) throw e;
-    }
-    const parent = await schoolRequest('/parent/signin', {
-      method: 'POST', body: { school_id: schoolId, identifier, password },
-    });
-    return { ...parent, role: 'parent' };
+    const staff = await school.signIn(schoolId, identifier, password);
+    return { ...staff, role: 'staff' };
   },
   // The school's crest, name and contact details. Public: the sign-in screen
   // should show the parent their own school before they have typed anything.
@@ -316,14 +301,9 @@ export const api = {
       : request('/auth/login', { method: 'POST', body: { username, password, device } }),
 
   // ── One sign-in box ──
-  // The credential decides which surface this is, not a tab the person had to
-  // press first. The server matches a staff username, then a parent's phone or
-  // email, and says which it found.
-  //
   // The fallback matters in the field: a school that has not yet updated its
-  // desktop answers 404 here, and a teacher must not be locked out by that.
-  // In that case the app does the same two-step itself — staff first, then
-  // parent — which is exactly what the endpoint does server-side.
+  // desktop answers 404 on the combined route, and a teacher must not be
+  // locked out by that. In that case the app asks the staff route directly.
   signIn: async (identifier, password, device) => {
     const id = String(identifier || '').trim();
     // The online school is two services behind one box; `onlineSignIn` does
@@ -338,25 +318,14 @@ export const api = {
       if (e.status !== 404) throw e;
     }
 
-    let staffError = null;
     try {
       const r = await api.staffLogin(id, password, device);
       return { ...r, role: 'staff' };
     } catch (e) {
-      // A 401 here only means "not a staff account with that password"; a
-      // parent may still match. Anything else — rate limited, server down —
-      // is the real answer and stops the attempt.
-      if (e.status && e.status !== 401) throw e;
-      staffError = e;
-    }
-    try {
-      const r = await api.parentLogin(id, password, device);
-      return { ...r, role: 'parent' };
-    } catch (e) {
       if (e.status && e.status !== 401) throw e;
       const err = new Error('Those details did not match an account. Check and try again.');
       err.status = 401;
-      err.cause = staffError;
+      err.cause = e;
       throw err;
     }
   },
@@ -394,28 +363,15 @@ export const api = {
       method: 'POST', token, body: { currentPassword, newPassword, source: SOURCE },
     }),
 
-  parentLogin: (identifier, password, device) =>
-    MODE === 'cloud'
-      ? request('/portal/login', { method: 'POST', body: { school_id: SCHOOL_ID, identifier, password } })
-      : request('/auth/parent/login', { method: 'POST', body: { identifier, password, device } }),
-
   // Authed
   me: (token) => {
-    if (MODE === 'online') {
-      return ROLE === 'parent'
-        ? schoolRequest('/parent/me', { token })
-            .then(r => ({ ...r, role: 'parent', mode: 'online' }))
-        : school.me(token).then(r => ({ ...r, mode: 'online' }));
-    }
+    if (MODE === 'online') return school.me(token).then(r => ({ ...r, mode: 'online' }));
     if (MODE !== 'cloud') return request('/me', { token });
-    if (ROLE === 'staff') return request('/staff/me', { token });
-    return request('/portal/me', { token })
-      .then(r => ({ ok: true, role: 'parent', parent: r.parent, school: r.school, mode: 'cloud' }));
+    return request('/staff/me', { token });
   },
   logout: (token) => {
     if (MODE === 'online') {
-      return schoolRequest(ROLE === 'parent' ? '/parent/signout' : '/signout',
-        { method: 'POST', token }).catch(() => ({ ok: true }));
+      return schoolRequest('/signout', { method: 'POST', token }).catch(() => ({ ok: true }));
     }
     return MODE === 'cloud' ? Promise.resolve({ ok: true })
                             : request('/auth/logout', { method: 'POST', token });

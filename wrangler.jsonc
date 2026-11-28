@@ -98,10 +98,20 @@
   // both do nothing at all for a school that has not configured text messages
   // or a subscription, so they are safe to schedule before anybody has.
   //
-  // Every ten minutes: push whatever messages a school has queued.
-  // 02:17 nightly: the billing run. Not 02:00 — everybody's cron runs on the
-  // hour, and a renewal reminder is not worth queueing behind them.
-  "triggers": { "crons": ["*/10 * * * *", "17 2 * * *"] },
+  // Hourly at :23, not every ten minutes. The ten-minute schedule woke the
+  // container 4,320 times a month to push queued text messages — and for a
+  // school that has not configured Arkesel it woke it to do nothing at all.
+  // Since memory and disk are billed for every hour an instance is awake, and
+  // the idle timeout is ten minutes, a ten-minute cron meant the container
+  // never slept: it was the single largest avoidable cost on the deployment.
+  //
+  // Hourly costs at most an hour's delay on a text message, and an office
+  // sending one while somebody is working wakes the container anyway, so in
+  // practice the messages a person is waiting on still go out at once.
+  //
+  // 02:23 nightly for the billing run. Not 02:00 — everybody's cron runs on
+  // the hour, and a renewal reminder is not worth queueing behind them.
+  "triggers": { "crons": ["23 * * * *", "23 2 * * *"] },
 
   "placement": { "mode": "smart" }
 }
