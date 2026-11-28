@@ -29,7 +29,11 @@
   // school data at all; its disk is reset to the image every time it sleeps.
   //
   // See docs/CLOUDFLARE.md for the arithmetic and for when to revisit this.
-  "$schema": "node_modules/wrangler/config-schema.json",
+  // No "$schema" line: wrangler is deliberately not a dependency of this
+  // package. It is an operations tool, not part of the desktop application
+  // every developer installs, and `npx wrangler@4` pins the major without
+  // putting a second toolchain in package.json. A $schema pointing into
+  // node_modules would be a path that is not there.
   "name": "nickland-edusoft-cloud",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-09-01",

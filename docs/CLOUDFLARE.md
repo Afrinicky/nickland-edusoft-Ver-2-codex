@@ -95,18 +95,22 @@ Create the project, then copy the **pooled** connection string with
 ### 4.2 Cloudflare
 
 ```sh
-npm install -D wrangler            # if it is not already there
-npx wrangler login
+npx wrangler@4 login
 ```
+
+Wrangler is deliberately not a dependency of this repository — it is an
+operations tool, not part of the desktop application every developer installs
+— so `npx wrangler@4` is the form used throughout: it pins the major version
+without adding a second toolchain to `package.json`.
 
 Then the secrets. The service refuses to boot without the first two, by design:
 
 ```sh
-npx wrangler secret put DATABASE_URL          # the pooled Neon string
-npx wrangler secret put PORTAL_SECRET         # openssl rand -hex 32
-npx wrangler secret put PLATFORM_ADMIN_KEY    # 24+ chars; the only key that can enrol a school
-npx wrangler secret put LICENCE_SIGNING_KEY   # see below
-npx wrangler secret put BILLING_CRON_SECRET   # openssl rand -hex 24
+npx wrangler@4 secret put DATABASE_URL          # the pooled Neon string
+npx wrangler@4 secret put PORTAL_SECRET         # openssl rand -hex 32
+npx wrangler@4 secret put PLATFORM_ADMIN_KEY    # 24+ chars; the only key that can enrol a school
+npx wrangler@4 secret put LICENCE_SIGNING_KEY   # see below
+npx wrangler@4 secret put BILLING_CRON_SECRET   # openssl rand -hex 24
 ```
 
 `LICENCE_SIGNING_KEY` signs the offline licences. Generate it with:
@@ -131,7 +135,7 @@ Then the non-secret settings, in the Cloudflare dashboard or as `vars`:
 Deploy:
 
 ```sh
-npx wrangler deploy
+npx wrangler@4 deploy
 ```
 
 The first deploy builds the image, which takes a few minutes — it also builds
@@ -151,7 +155,7 @@ enough to enrol a school and point a desktop at.
 
 ```sh
 curl -fsS https://<your-address>/health
-npx wrangler tail                  # the boot report says what is missing
+npx wrangler@4 tail                  # the boot report says what is missing
 ```
 
 The boot report names every unset variable in plain words. A misconfigured
