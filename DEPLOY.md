@@ -143,54 +143,17 @@ is what the desktop authenticates with:
 DATABASE_URL="postgres://…" python cloud-python/scripts/create_school.py "Ave Maria Preparatory School"
 ```
 
-## 3. Vercel — the app on its own, if you want it there
+## 3. Vercel — removed
 
-**Optional, and not the default any more.** The service above already serves
-the app. Host it separately only if you want a CDN in front of it, and know
-what it costs: a page served from another origin is not the origin a school's
-subdomain resolves on, so `ave-maria-school.edusoft.gh` stops naming a school
-and parents get the picker.
+The app used to be hostable on Vercel on its own, with `vercel.json` at the
+root and a second project for the office application. Both are gone.
 
-Import the repository. `vercel.json` already sets the build, the install, the
-output directory, the cache headers and the SPA rewrite, so the only thing to
-set by hand is where the API is.
-
-**Project → Settings → Environment Variables:**
-
-| Variable | Value |
-|---|---|
-| `EXPO_PUBLIC_PORTAL_URL` | `https://your-api.onrender.com` — no trailing slash |
-| `EXPO_PUBLIC_SCHOOL_ID` | *optional.* The `school_id` from step 2. Set it and the app skips the school picker; leave it out and a one-school portal auto-picks anyway |
-
-**A Vercel build fails** if neither `EXPO_PUBLIC_PORTAL_URL` nor
-`EXPO_PUBLIC_SAME_ORIGIN_API=1` is set. That is on purpose. Without an address
-the app builds green, deploys, finds no API on its own origin, falls back to an
-empty default, and shows every user the Connect screen — with nothing in the
-build log to say why. Better to fail at the point the mistake was made.
-
-Only Vercel is held to this, on the `VERCEL` environment variable it sets
-itself. A build with no portal address is otherwise perfectly valid — it is the
-copy the desktop host serves over the school Wi-Fi, which answers for itself —
-and it is what the Actions workflow produces.
-
-`EXPO_PUBLIC_*` values are compiled **into** the bundle, so changing one needs a
-redeploy, not a restart. The build passes `--clear` for the same reason: Metro's
-cache does not key on these, so without it a changed address rebuilds happily
-and ships the old one.
-
-### About the rewrite
-
-```json
-{ "source": "/((?!api/).*)", "destination": "/index.html" }
-```
-
-Everything that is not a real file becomes `index.html`, because expo-router
-routes `/staff/scores` in the browser and Vercel would otherwise 404 it.
-
-`/api` is excluded on purpose. Without the exclusion, a same-origin API — a
-Vercel function, or a proxy added later — is swallowed by this rule and answers
-every call with the HTML of the app, which the client then fails to parse as
-JSON. The exclusion costs nothing while there is no API on this domain.
+The service above already serves both, and hosting a copy elsewhere has a cost
+that is easy to miss: a page served from another origin is not the origin a
+school's subdomain resolves on, so `ave-maria-school.edusoft.gh` stops naming
+a school and everybody gets the picker. The app asks its own origin what its
+API is precisely so that there is nothing to configure — hosting it apart
+means configuring the one thing the design removed.
 
 ## 4. Point the desktop at it
 

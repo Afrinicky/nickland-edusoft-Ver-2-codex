@@ -402,57 +402,21 @@ applying it automatically safe too.
 Keep the connection string; it goes into Render as `DATABASE_URL` (include
 `?sslmode=require`).
 
-### 2. Render — the service
+### 2. The service
 
-`cloud-python/render.yaml` is a Render blueprint: point Render at this repo and
-it builds the image from `cloud-python/Dockerfile` **with the repository root
-as the build context**, because the image also builds the parents' app out of
-`mobile/` and serves it from the same origin as the API. Set:
+Deployed to **Cloudflare Containers** — `npx wrangler@4 deploy` from the
+repository root, with the secrets and the DNS in
+[CLOUDFLARE.md](CLOUDFLARE.md). The image builds from the repository root
+because it also builds this app out of `mobile/` and serves it from the same
+origin as the API.
 
-| Variable | Value |
-|---|---|
-| `DATABASE_URL` | the Neon connection string |
-| `PORTAL_SECRET` | generated once — **never regenerate it**; it signs parent session tokens, and changing it signs every parent out |
-| `PLATFORM_ADMIN_KEY` | generated once — Nickland's own key, the only one that can enrol a school. 24 characters minimum, or it counts as unset |
-| `PORTAL_BASE_DOMAIN` | the domain schools are addressed under, e.g. `edusoft.gh` |
+### 3. Hosting the app separately — don't
 
-Provision each school and note the key the desktop needs:
-
-```bash
-DATABASE_URL=… python3 cloud-python/scripts/create_school.py "Ave Maria School Acherensua"
-```
-
-Enter that key on the desktop under **Settings → Cloud Sync**.
-
-### 3. Vercel — the web app, hosted separately (optional)
-
-Step 2 already serves the app, and serving it there is what makes a school's
-own subdomain resolve to that school. Do this only if you specifically want the
-app on a CDN instead.
-
-Import the repo. `vercel.json` at the root already sets the build command,
-output directory, single-page rewrite and cache headers, so the only thing to
-add is one environment variable:
-
-| Variable | Value |
-|---|---|
-| `EXPO_PUBLIC_PORTAL_URL` | your Render URL, e.g. `https://nickland-edusoft-cloud.onrender.com` |
-
-Deploy. Teachers and parents open the Vercel address, pick their school if the
-service hosts more than one, and sign in — parents with their phone or email,
-teachers with the username the school gave them.
-
-> **Same-origin instead.** If you would rather the app and API share an origin —
-> no cross-origin requests at all, and origin detection working without
-> `EXPO_PUBLIC_PORTAL_URL` — add a rewrite **above** the catch-all in
-> `vercel.json`:
->
-> ```json
-> { "source": "/api/(.*)", "destination": "https://YOUR-APP.onrender.com/api/$1" }
-> ```
->
-> Every API call then goes through Vercel, which costs a hop and an invocation
-> but removes CORS from the picture entirely.
+There was a Vercel project for this, and a second one for the office
+application. Both are gone. The service already builds and serves both bundles
+on its own origin, and because the app asks its own origin what its API is, a
+separately-hosted copy needs an address compiled into it — one more thing to
+get wrong, one more certificate to expire, for no benefit.
 
 ### 4. The desktop — the LAN copy
 
@@ -636,5 +600,4 @@ request rather than at deploy time.
 | `mobile/public/manifest.json` | name, icons, colours for home-screen install |
 | `mobile/public/sw.js` | what is cached offline (the shell; never school data) |
 | `mobile/app.json` → `web` | title, theme colour, single-page output |
-| `vercel.json` | the Vercel build, rewrite and cache headers |
 | `scripts/build-web.mjs` | the build and where the copies go |

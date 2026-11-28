@@ -147,12 +147,11 @@ What it takes:
    ```
 
 4. **Deploy the office application** as a *second* Vercel project on this same
-   repository — the first one serves the parents' app and must be left alone:
-
-   * New Vercel project → this repository.
-   * **Settings → General → Configuration File**: `deploy/vercel-desk.json`
-   * **Settings → Environment Variables**:
-     `VITE_DESK_HOST` = the address of the service from step 2.
+   repository. **This is no longer how it is done.** The office application
+   is served by the cloud service itself, at `/desk` on the same origin, so
+   there is nothing to deploy separately and no `VITE_DESK_HOST` to point
+   anywhere — the app asks its own origin what its API is. See
+   [CLOUDFLARE.md](CLOUDFLARE.md).
 
    Staff open the Vercel address and pick their school on first use.
 

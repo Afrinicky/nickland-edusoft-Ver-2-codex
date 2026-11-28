@@ -100,9 +100,10 @@ runs and the application behaves exactly as before.
 node scripts/build-desk.mjs --only-build --base /
 ```
 
-Deployed as a second Vercel project — see `deploy/vercel-desk.json`, which
-carries its own instructions — pointed at the Python service with
-`VITE_DESK_HOST`.
+Served by the cloud service itself at `/desk`, on the same origin as
+everything else. It used to be a second Vercel project pointed at the API with
+`VITE_DESK_HOST`; that was a second deploy, a second address and a second
+certificate for a bundle the service already builds and serves.
 
 **Not everything works online yet, and the application says so.** The hosted
 service answers the channels the Python port has reached; the rest answer with
