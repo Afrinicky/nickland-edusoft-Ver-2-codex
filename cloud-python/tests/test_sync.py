@@ -378,6 +378,42 @@ def main():
     ck("...including what is parked and what is in conflict",
        "parked" in body and body.get("conflicts", 0) >= 1, body)
 
+    # ── numbers a school hands to a person ────────────────────────────────
+    print("\n── blocks of receipt numbers ──")
+    from app.school import leases as lease_lib
+
+    start = lease_lib.status(db)["receipt"]
+    first = lease_lib.grant(db, "receipt", 500, device=DESK)
+    ck("a machine is granted a block of receipt numbers",
+       first["ok"] and first["from"] == start and first["to"] == start + 499, first)
+
+    second = lease_lib.grant(db, "receipt", 500, device="a-second-office-pc")
+    ck("...and a second machine gets a different block, not the same one",
+       second["from"] == first["to"] + 1, (first, second))
+
+    # The point of carving blocks off the school's own counter: the cloud
+    # cannot then issue a number it has already given away.
+    ck("...and the cloud's own next number is past both blocks",
+       lease_lib.status(db)["receipt"] == second["to"] + 1,
+       lease_lib.status(db)["receipt"])
+
+    admission = lease_lib.grant(db, "admission", device=DESK)
+    ck("admission numbers are leased the same way", admission["ok"] and admission["size"] == 100)
+    ck("...and nothing else is", lease_lib.grant(db, "pupil_names")["ok"] is False)
+    huge = lease_lib.grant(db, "receipt", 999999)
+    ck("...and a block has a ceiling, so one machine cannot take the century",
+       huge["size"] == 5000, huge["size"])
+
+    r = client.post("/api/v1/sync/lease", headers=headers, json={"kind": "receipt", "size": 10})
+    body = r.json()
+    ck("a desktop can ask for one over HTTP",
+       r.status_code == 200 and body.get("ok") and body.get("size") == 10, body)
+    r = client.post("/api/v1/sync/lease", headers=headers, json={"kind": "nonsense"})
+    ck("...and asking for something that is not a kind of number is refused",
+       r.status_code == 400)
+    r = client.post("/api/v1/sync/lease", json={"kind": "receipt"})
+    ck("...and none of it without a key", r.status_code in (401, 403, 422))
+
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

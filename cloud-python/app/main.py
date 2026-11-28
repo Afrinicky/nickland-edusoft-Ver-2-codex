@@ -1460,6 +1460,28 @@ def create_app(store=None) -> FastAPI:
             return _err(404, "That school has no database here.")
         return sync_lib.serve(db, since=since, device=school.get("device_id"), limit=limit)
 
+    @app.post("/api/v1/sync/lease")
+    async def sync_lease(request: Request, x_school_key: str = Header(None)):
+        """A block of receipt or admission numbers for one machine.
+
+        The thing that stops two computers both issuing receipt 101 while
+        neither can see the other. The block is carved off the school's own
+        counter — the same one the cloud issues from — so the cloud can never
+        hand out a number inside a block it gave away.
+        """
+        school = require_school(x_school_key)
+        body = await _json(request)
+        from .school import db as sdb
+        from .school import leases as lease_lib
+        db = sdb.SchoolDb(school["school_id"])
+        if not db.exists():
+            return _err(404, "That school has no database here.")
+        result = lease_lib.grant(db, body.get("kind"), body.get("size"),
+                                 device=school.get("device_id"))
+        if not result.get("ok"):
+            return _err(400, result.get("error") or "That lease could not be granted.")
+        return result
+
     @app.get("/api/v1/sync/journal/status")
     def sync_journal_status(x_school_key: str = Header(None)):
         """What the school's sync screen shows about the cloud's side: how many

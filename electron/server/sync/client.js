@@ -244,6 +244,45 @@ function transport(db) {
   };
 }
 
+// ── Numbers a school hands to a person ──────────────────────────────────────
+//
+// A desktop holding no lease issues receipt numbers from its own counter, and
+// so does the cloud, so both can issue 101 — and `payments.receipt_number` is
+// UNIQUE, so the second one to sync cannot be recorded at all. The desktop has
+// been able to consume a block since Phase 2 and had nobody to ask; this asks.
+//
+// Asked for on every cycle that needs one, which is rare: a block is five
+// hundred receipts. Topped up BEFORE it runs out rather than after, because
+// running out while offline means device-suffixed numbers on real receipts.
+const LEASE_LOW_WATER = { receipt: 50, admission: 20 };
+
+async function ensureLeases(db) {
+  const leases = require('../../db/leases');
+  const c = config(db);
+  const key = credential(db);
+  const out = {};
+  for (const [kind, low] of Object.entries(LEASE_LOW_WATER)) {
+    let held = null;
+    try { held = leases.get(db, kind); } catch (_) { held = null; }
+    const remaining = held ? (held.until_value - held.next_value + 1) : 0;
+    if (held && remaining > low) continue;
+    const res = await httpJson(`${c.base}/api/v1/sync/lease`, {
+      method: 'POST', headers: { 'x-school-key': key }, body: { kind },
+    });
+    if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) {
+      out[kind] = leases.grant(db, kind, {
+        from: res.json.from, to: res.json.to,
+        deviceId: require('../../db/sync_context').deviceId(db),
+      });
+    } else {
+      // Not a failure of the sync. A machine with no lease carries on exactly
+      // as every installation does today, from its own counter.
+      out[kind] = { ok: false, error: (res.json && res.json.error) || `http_${res.status}` };
+    }
+  }
+  return out;
+}
+
 /** One journal cycle against the cloud. Never throws; safe on a timer. */
 async function journal(db) {
   const blocked = blockedReason(db);
@@ -262,8 +301,14 @@ async function journal(db) {
       if (adoptLib.needed(db)) adoption = adoptLib.adopt(db);
     } catch (_) { /* the ordinary cycle still runs */ }
 
+    // Before the cycle, not after: a block in hand is what lets the school go
+    // on taking money the moment the connection drops again.
+    let leases = null;
+    try { leases = await ensureLeases(db); } catch (_) { /* the counter still works */ }
+
     const result = await engine.cycle(db, { ...transport(db), side: 'desktop' });
     if (adoption) result.adoption = adoption;
+    if (leases && Object.keys(leases).length) result.leases = leases;
     try { setSetting(db, 'cloud_last_journal_at', new Date().toISOString(), 'cloud'); } catch (_) {}
     return result;
   } catch (e) {
@@ -313,5 +358,5 @@ async function syncOnce(db) {
 module.exports = {
   config, configured, blockedReason, insecureBase,
   push, pull, applyChange, syncOnce,
-  credential, transport, journal,
+  credential, transport, journal, ensureLeases,
 };
