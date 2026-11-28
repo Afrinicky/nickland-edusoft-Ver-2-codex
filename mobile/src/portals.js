@@ -12,9 +12,10 @@
 // and every request inside a portal is checked against the account's
 // permissions regardless of which portal it was sent from.
 
+// The parent portal is not in this list and has no screens behind it. Removed
+// for this release rather than hidden, so it is not built, not shipped and not
+// served. The school's parent RECORDS are untouched.
 export const PORTALS = [
-  { key: 'parent',  label: 'Parent',         rank: 0, home: '/parent',  tagline: 'Your children',
-    blurb: 'Marks, conduct, reports, the register and the bill — for your own children.' },
   { key: 'teacher', label: 'Teaching',       rank: 1, home: '/staff',   tagline: 'The working day',
     blurb: 'Register, class work, exam marks, reports, homework, notes, canteen.' },
   { key: 'finance', label: 'Finance',        rank: 2, home: '/finance', tagline: 'The school’s money',
@@ -59,7 +60,10 @@ const allOf = (profile, pairs) => pairs.every(([m, a]) => allows(profile, m, a))
 
 function derive(profile) {
   if (!profile) return [];
-  if (profile.role === 'parent') return ['parent'];
+  // An account that is not staff reaches nothing here. There is no parent
+  // surface to send it to, and sending it to a staff one would be worse than
+  // refusing it.
+  if (profile.role === 'parent') return [];
   const out = [];
   // Teaching, or the canteen collection. Not everybody on the payroll: a
   // bursar handed a register they may open and not use is exactly the thing

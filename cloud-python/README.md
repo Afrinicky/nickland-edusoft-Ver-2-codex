@@ -97,23 +97,22 @@ DATABASE_URL=…  python scripts/create_school.py "Ave Maria School Acherensua"
 ```bash
 python tests/test_portal.py     # FastAPI TestClient: portal + sync + cross-lang scrypt
 bash   tests/cross_lang.sh       # boots this server; the REAL Node desktop client drives it
-python tests/browser_smoke.py    # optional: real-browser (Playwright) UI smoke of the portal
+python tests/browser_smoke.py    # optional: real-browser (Playwright) UI smoke
 ```
 
 ## Deploy
-Container image (`Dockerfile`) + one-click configs for **Render** (`render.yaml`)
-and **Fly.io** (`fly.toml`). Point it at a **Neon** database via `DATABASE_URL`
-and set `PORTAL_SECRET` (signs parent session tokens). `/health` is
-DB-independent so platform health checks pass during cold starts.
+Container image (`Dockerfile`), deployed to **Cloudflare Containers** from the
+repository root — see [../docs/CLOUDFLARE.md](../docs/CLOUDFLARE.md). Point it
+at a **Neon** database via `DATABASE_URL` and set `PORTAL_SECRET` (signs staff
+sessions). `/health` is DB-independent so health checks pass during cold starts.
 
 ```bash
-# Local container
-docker build -t nickland-cloud .
+# Local container — note the build context is the REPOSITORY ROOT
+cd .. && docker build -f cloud-python/Dockerfile -t nickland-cloud .
 docker run -p 8080:8080 -e PORTAL_SECRET=dev -e DATABASE_URL="postgres://…?sslmode=require" nickland-cloud
 
-# Render:  push repo → New Blueprint → picks up render.yaml (set DATABASE_URL)
-# Fly.io:  cd cloud-python && fly launch --copy-config --now
-#          fly secrets set PORTAL_SECRET=$(openssl rand -hex 32) DATABASE_URL="postgres://…?sslmode=require"
+# Cloudflare
+npx wrangler@4 deploy
 ```
 Run `schema.sql` once against Neon before first use, then provision schools with
 `scripts/create_school.py`.

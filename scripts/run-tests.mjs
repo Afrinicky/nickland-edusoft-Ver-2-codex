@@ -103,8 +103,13 @@ const skippedSuites = results.filter(r => r.skipped);
 console.log('');
 console.log(`${results.length} suites, ${assertions} assertions passed, ${failed.length} suites failed`);
 if (skippedSuites.length) {
-  console.log(`${skippedSuites.length} skipped for want of a database: ${skippedSuites.map(r => r.name).join(', ')}`);
-  console.log('  (set DATABASE_URL to run them; EDUSOFT_REQUIRE_PG=1 makes skipping an error)');
+  // Not always a database: `headless_host` skips for want of a native
+  // better-sqlite3, which a checkout installed with --ignore-scripts does not
+  // have. Each suite says which in its own output; the summary names them so
+  // a skip is never mistaken for a pass.
+  console.log(`${skippedSuites.length} skipped, each for want of something it says: ${skippedSuites.map(r => r.name).join(', ')}`);
+  console.log('  (a database one needs DATABASE_URL, and EDUSOFT_REQUIRE_PG=1 makes that an error;');
+  console.log('   headless_host needs `npm rebuild better-sqlite3 --build-from-source`)');
 }
 if (failed.length) console.log(`failed: ${failed.map(r => r.name).join(', ')}`);
 

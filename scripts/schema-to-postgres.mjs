@@ -45,11 +45,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, 'cloud-python/schema/school.sql');
 const SEED_OUT = resolve(ROOT, 'cloud-python/schema/seed.sql');
 const AUTHORITY_OUT = resolve(ROOT, 'cloud-python/app/school/authority.py');
+const MODULES_OUT = resolve(ROOT, 'cloud-python/app/school/modules.py');
 
 const { SCHEMA, runMigrations, seedDefaults, settleSeedIdentity } = require(resolve(ROOT, 'electron/db/database.js'));
 const syncTables = require(resolve(ROOT, 'electron/db/sync_tables.js'));
 const { SYNCED: SYNCED_TABLES } = syncTables;
 const authority = require(resolve(ROOT, 'electron/db/authority.js'));
+const modules = require(resolve(ROOT, 'electron/db/modules.js'));
 
 // ── build the offline database, exactly as a school's PC does ────────────────
 function buildOffline() {
@@ -607,6 +609,48 @@ def summary():
 `;
 }
 
+// ── the table-to-module map, rendered for Python ────────────────────────────
+function renderModules() {
+  const entries = Object.entries(modules.TABLE_MODULE).sort(([a], [b]) => a.localeCompare(b));
+  const access = [...modules.ACCESS_TABLES].sort();
+  return `"""Which part of the school each table belongs to — the online half.
+
+  GENERATED FILE. Do not edit by hand.
+  Regenerate with:  node scripts/schema-to-postgres.mjs
+
+Rendered from electron/db/modules.js, which is where the map is made and the
+reasoning for it is written down. Generated rather than copied, because the two
+sides have to refuse the same entries: a drift here means one of them applying
+a change to a school's user accounts that the other refused.
+
+Permissions are per module, the ten a school's access matrix is built from, and
+the sync engine receives rows, which are per table. This is the map between.
+"""
+
+TABLE_MODULE = {
+${entries.map(([t, m]) => `    "${t}": "${m}",`).join('\n')}
+}
+
+# The tables through which ACCESS ITSELF is granted. An entry touching one of
+# these must name a person who may grant it; a machine's own credential is not
+# authority to change what credentials are worth.
+ACCESS_TABLES = frozenset({
+${access.map(t => `    "${t}",`).join('\n')}
+})
+
+ACTION_FOR_OP = {"insert": "create", "update": "edit", "delete": "delete"}
+
+
+def module_for(table):
+    """The module a table belongs to, or None if nobody classified it."""
+    return TABLE_MODULE.get(str(table or ""))
+
+
+def requires_named_actor(table):
+    return str(table or "") in ACCESS_TABLES
+`;
+}
+
 const db = buildOffline();
 const sql = render(db);
 mkdirSync(dirname(OUT), { recursive: true });
@@ -627,6 +671,11 @@ writeFileSync(SEED_OUT, seed.sql);
 // is certain of.
 writeFileSync(AUTHORITY_OUT, renderAuthority());
 
+// The table-to-module map, for the same reason: the two sides must refuse the
+// same entries. A twin kept by hand drifts, and a drift here means one side
+// applying a change to `users` that the other refused.
+writeFileSync(MODULES_OUT, renderModules());
+
 const tableCount = (sql.match(/CREATE TABLE/g) || []).length;
 const indexCount = (sql.match(/CREATE (UNIQUE )?INDEX/g) || []).length;
 console.log(`Wrote ${OUT}`);
@@ -634,3 +683,4 @@ console.log(`  ${tableCount} tables, ${indexCount} indexes, ${sql.split('\n').le
 console.log(`Wrote ${SEED_OUT}`);
 console.log(`  ${seed.rows} seed rows.`);
 console.log(`Wrote ${AUTHORITY_OUT}`);
+console.log(`Wrote ${MODULES_OUT}`);

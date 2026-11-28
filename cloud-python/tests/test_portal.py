@@ -1,6 +1,14 @@
-"""Python cloud tests via FastAPI TestClient, plus a cross-language check that
-a scrypt hash produced by the Node desktop verifies in Python (so accounts
-created on the desktop log into the Python cloud)."""
+"""What the service serves, and that a Node-made hash verifies in Python.
+
+Was the parent portal suite. The portal is gone for this release — removed
+rather than switched off — so what is left is the part that was never about
+parents: the web app being served at the root, client-side routes falling back
+to the shell, static assets, nothing shadowing the API, path traversal refused,
+and the school-key sync contract.
+
+The scrypt check stays because `portal_auth.verify_password` is still live
+code: the Superadmin console signs in through it.
+"""
 import os
 import subprocess
 import sys
@@ -73,11 +81,16 @@ def main():
 
     c = TestClient(create_app(store))
 
-    # `/legacy` is always the hand-written parent page; `/` is that too, unless
-    # a web-app build has been installed under cloud-python/webapp, in which
-    # case the app takes the root (see app/webapp.py).
-    r = c.get("/legacy")
-    ck("legacy portal served at /legacy", r.status_code == 200 and "Student Portal" in r.text)
+    # `/legacy` was the hand-written parent page and `/portal` was the parent
+    # entrance to the app. Both are gone. Neither 404s, because the app is a
+    # single page and every unknown path falls through to its shell — so what
+    # is asserted is that no parent surface comes back from either, and that
+    # the API behind them answers nothing at all.
+    ck("the legacy parent page is gone", "Student Portal" not in c.get("/legacy").text)
+    ck("...and the parent entrance serves no parent surface",
+       "Student Portal" not in c.get("/portal").text)
+    ck("...and the parent API answers nothing",
+       c.get("/api/v1/portal/children").status_code == 404)
 
     r = c.get("/")
     ck("root serves a page", r.status_code == 200 and "<!DOCTYPE HTML>" in r.text[:200].upper())
@@ -85,54 +98,33 @@ def main():
         ck("root serves the web app when one is installed",
            "Nickland Edusoft" in r.text and "Student Portal" not in r.text)
         # Client-side routes have no file of their own — they all get the shell.
-        r = c.get("/parent/child/1")
+        r = c.get("/app/students")
         ck("client-side route falls back to the shell",
            r.status_code == 200 and '<div id="root">' in r.text)
         # Static assets are served, and cached by content hash.
         r = c.get("/manifest.json")
         ck("web manifest served", r.status_code == 200 and "Nickland Edusoft" in r.text)
         # Nothing above may shadow the API.
-        r = c.get("/api/v1/portal/nope")
+        r = c.get("/api/v1/staff/nope")
         ck("API still answers under the web app", r.status_code in (401, 404))
         # A traversal attempt must not escape the build directory.
         r = c.get("/../../package.json")
         ck("path traversal is refused", "electron-builder" not in r.text)
     else:
-        ck("root falls back to the legacy portal with no build installed", "Student Portal" in r.text)
+        # With no build installed the root serves the plain site page. It used
+        # to serve the legacy parent portal; that page is gone.
+        ck("root serves the site page with no build installed",
+           "Student Portal" not in r.text)
 
     r = c.get("/api/v1/portal/schools").json()
-    ck("schools list includes tenant", r["ok"] and any(s["school_id"] == sid for s in r["schools"]))
-
-    ck("wrong password -> 401", c.post("/api/v1/portal/login", json={"school_id": sid, "identifier": "0244123456", "password": "x"}).status_code == 401)
-
-    r = c.post("/api/v1/portal/login", json={"school_id": sid, "identifier": "0244123456", "password": "pass12"})
-    ck("login by phone ok + token", r.status_code == 200 and r.json().get("token"))
-    token = r.json()["token"]
-    hdr = {"Authorization": "Bearer " + token}
-
-    ck("children without token -> 401", c.get("/api/v1/portal/children").status_code == 401)
-
-    me = c.get("/api/v1/portal/me", headers=hdr).json()
-    ck("me returns parent + school", me["ok"] and me["parent"]["full_name"] == "Papa" and me["school"]["name"] == "Ave Maria School")
-
-    kids = c.get("/api/v1/portal/children", headers=hdr).json()
-    ck("children shows linked child (balance 260)", kids["ok"] and len(kids["children"]) == 1 and kids["children"][0]["fees"]["balance"] == 260)
-    ck("child snapshot carries attendance + performance", kids["children"][0]["attendance"]["present"] == 40 and kids["children"][0]["report"]["average"] == 78.5)
-
-    rcs = c.get("/api/v1/portal/receipts", headers=hdr).json()
-    ck("receipts returns the child receipt", rcs["ok"] and len(rcs["receipts"]) == 1 and rcs["receipts"][0]["receipt_number"] == "FE/26/00001")
-
-    ann = c.get("/api/v1/portal/announcements", headers=hdr).json()
-    titles = [a["title"] for a in ann.get("announcements", [])]
-    ck("announcements: school-wide + own child only", ann["ok"] and "PTA Meeting" in titles and "Well done" in titles and "Not yours" not in titles)
-
-    ck("profile update ok", c.post("/api/v1/portal/profile", headers=hdr, json={"full_name": "Papa Ansu", "email": "new@mail.com"}).json()["ok"])
-    changes = store.changes_since(sid, "0")["changes"]
-    ck("profile update queued parent_update for desktop", any(ch["type"] == "parent_update" and ch["payload"]["full_name"] == "Papa Ansu" for ch in changes))
-    me2 = c.get("/api/v1/portal/me", headers=hdr).json()
-    ck("me reflects update immediately", me2["parent"]["full_name"] == "Papa Ansu" and me2["parent"]["email"] == "new@mail.com")
-
-    ck("login by (updated) email ok", c.post("/api/v1/portal/login", json={"school_id": sid, "identifier": "new@mail.com", "password": "pass12"}).status_code == 200)
+    # Thirteen assertions about the parent portal stood here: signing in by
+    # phone, the children list, receipts, announcements, the profile update
+    # that queued a change for the desktop. The routes they covered were
+    # removed with the portal, so the assertions went with them rather than
+    # being rewritten to prove that nothing answers.
+    #
+    # That it answers nothing is asserted above, once, which is the whole of
+    # what there is to say about a surface that is not there.
 
     # sync contract (school key)
     key = sch["api_key"]

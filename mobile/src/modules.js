@@ -390,10 +390,13 @@ export function activeModule(items, pathname) {
 //
 // Home, always. The desktop opens on its card grid whoever signs in, and a card
 // grid of the four things you can do is a better first screen than a dashboard
-// full of figures you may not be allowed to see. A parent is the exception:
-// they are not a member of staff and have their own app inside this one.
+// full of figures you may not be allowed to see.
+//
+// There used to be an exception for a parent, who had their own app inside
+// this one. That surface is gone for this release, and an account that is not
+// staff is sent back to sign in rather than to a route with nothing behind it.
 export function landingHref(profile) {
-  if (profile && profile.role === 'parent') return '/parent';
+  if (profile && profile.role === 'parent') return '/login';
   return '/app';
 }
 

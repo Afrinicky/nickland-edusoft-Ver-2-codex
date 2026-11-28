@@ -566,6 +566,260 @@ console.log('\n── adopting a school that has been offline for months ──'
     !!adoptLib.completedAt(old) && adoptLib.needed(old) === false);
 }
 
+// ── what a stolen machine credential may not do ────────────────────────────
+console.log('\n── an entry is not authority on its own ──');
+{
+  const modules = require(path.join(ROOT, 'electron/db/modules.js'));
+  ck('every table that crosses is mapped to a module somebody can be denied',
+    modules.unmapped(SYNCED).length === 0, modules.unmapped(SYNCED).join(', '));
+
+  // The journal route widened what a device credential can do: before it, a
+  // device token pushed collapsed projections; after it, it can write any
+  // synced table — and `users` is a synced table. So an entry that would grant
+  // somebody access has to name a person who may grant it.
+  const forged = {
+    entry_uid: 'forged-1', record_uid: 'forged-user-uid', table: 'users', op: 'insert',
+    after: { username: 'backdoor', password_hash: 'x', full_name: 'Nobody',
+             designation_id: 1, is_active: 1 },
+    refs: {}, device_id: DESK_DEVICE, actor_uid: null,
+  };
+  engine.accept(cloud, [forged], { side: 'cloud', device: DESK_DEVICE });
+  ck('an unattributed account cannot be created by a machine credential alone',
+    !cloud.prepare("SELECT 1 FROM users WHERE username = 'backdoor'").get());
+  ck('...and the attempt is on the record rather than silently dropped',
+    !!cloud.prepare(`SELECT 1 FROM sync_conflicts WHERE entity_type = 'users'
+                      AND cloud_value LIKE 'unattributed%'`).get());
+
+  // Naming somebody is not enough either: it has to be somebody who may.
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  cloud.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+                 VALUES ('teacher1', 'x', 'A Teacher', 4, 1)`).run();
+  const teacher = cloud.prepare("SELECT id, record_uid FROM users WHERE username = 'teacher1'").get();
+  const claimed = {
+    entry_uid: 'forged-2', record_uid: 'forged-user-2', table: 'users', op: 'insert',
+    after: { username: 'backdoor2', password_hash: 'x', full_name: 'Nobody',
+             designation_id: 1, is_active: 1 },
+    refs: {}, device_id: DESK_DEVICE, actor_uid: teacher.record_uid,
+  };
+  engine.accept(cloud, [claimed], { side: 'cloud', device: DESK_DEVICE });
+  ck('...nor by naming a class teacher, who may not grant access',
+    !cloud.prepare("SELECT 1 FROM users WHERE username = 'backdoor2'").get());
+
+  // And the permission is read HERE, so an account revoked on this side cannot
+  // act on an entry stamped before it was.
+  //
+  // The administrator is created rather than looked for: a seeded database has
+  // designations and no people, so looking would have found nobody and the
+  // positive half of this — that somebody who MAY still can — would have been
+  // skipped without saying so.
+  cloud.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+                 VALUES ('head1', 'x', 'The Head', 1, 1)`).run();
+  const head = cloud.prepare("SELECT id, record_uid FROM users WHERE username = 'head1'").get();
+  ck('the school has an administrator to act', !!head);
+  {
+    const legitimate = {
+      entry_uid: 'legit-1', record_uid: 'new-user-uid', table: 'users', op: 'insert',
+      after: { username: 'bursar', password_hash: 'x', full_name: 'A Bursar',
+               designation_id: 6, is_active: 1 },
+      refs: {}, device_id: DESK_DEVICE, actor_uid: head.record_uid,
+    };
+    engine.accept(cloud, [legitimate], { side: 'cloud', device: DESK_DEVICE });
+    ck('...while the administrator who may, does',
+      !!cloud.prepare("SELECT 1 FROM users WHERE username = 'bursar'").get());
+
+    cloud.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(head.id);
+    const afterRevoke = {
+      entry_uid: 'legit-2', record_uid: 'new-user-uid-2', table: 'users', op: 'insert',
+      after: { username: 'bursar2', password_hash: 'x', full_name: 'Another',
+               designation_id: 6, is_active: 1 },
+      refs: {}, device_id: DESK_DEVICE, actor_uid: head.record_uid,
+    };
+    engine.accept(cloud, [afterRevoke], { side: 'cloud', device: DESK_DEVICE });
+    ck('...and stops as soon as the account is revoked HERE, whatever the entry says',
+      !cloud.prepare("SELECT 1 FROM users WHERE username = 'bursar2'").get());
+    cloud.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(head.id);
+  }
+
+  // A register is not an access change, so it still travels unattributed —
+  // which is what keeps migrations, backups and adoption working.
+  ck('a pupil record still crosses without a named actor',
+    modules.requiresNamedActor('students') === false
+    && modules.requiresNamedActor('designation_permissions') === true);
+}
+
+// ── a number a school already issued ───────────────────────────────────────
+console.log('\n── a lease cannot start underneath a school\'s own receipts ──');
+{
+  const leases = require(path.join(ROOT, 'electron/db/leases.js'));
+  const school = makeDb('desktop');
+  // A school mid-year: its counter says 1,205 and its last receipt was 1,204.
+  school.prepare(`INSERT INTO settings (key, value, category) VALUES ('receipt_counter', '1205', 'system')
+                  ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run();
+  ck('the floor it must be granted above is its own counter',
+    leases.localHighWater(school, 'receipt') === 1205,
+    leases.localHighWater(school, 'receipt'));
+
+  // And a database restored from a backup, whose counter is behind what it
+  // actually issued. The receipts are the truth, not the counter.
+  syncContext.stamp(school, { userId: 1, source: 'ipc' });
+  school.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status)
+                  VALUES ('Mensah', 'Ama', 'ADM-L1', 1, 'active')`).run();
+  const pupil = school.prepare("SELECT id FROM students WHERE index_number = 'ADM-L1'").get();
+  school.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id)
+                  VALUES (?, 50, '2026-02-01', 'Cash', '1400', 1)`).run(pupil.id);
+  school.prepare("UPDATE settings SET value = '900' WHERE key = 'receipt_counter'").run();
+  ck('...or what it has actually issued, when a restored counter is behind',
+    leases.localHighWater(school, 'receipt') === 1401,
+    leases.localHighWater(school, 'receipt'));
+
+  // A block granted at 1 would hand back receipt 1,400 and the next payment
+  // could never be recorded — and because the number is taken inside the
+  // payment's own transaction, the retry lands on it again for ever.
+  leases.grant(school, 'receipt', { from: 1, to: 500, deviceId: 'x' });
+  const collides = leases.take(school, 'receipt');
+  ck('...which is why granting from 1 would be a number already on a receipt',
+    collides.value === 1 && !!school.prepare('SELECT 1 FROM payments WHERE receipt_number = ?')
+      .get(String(1400)), 'the floor is what prevents this');
+}
+
+// ── a reference that moved ─────────────────────────────────────────────────
+console.log('\n── a pupil changing class is not a conflict ──');
+{
+  // The before image carries the SENDER'S id for the old class. Compared raw
+  // against the receiver's own id, two databases' numbering look like two
+  // different values and a clean move reads as a clash — which, for a
+  // cloud-authoritative row, keeps the old class and never converges.
+  const her = desktop.prepare('SELECT id, current_class_id FROM students WHERE record_uid = ?').get(akosuaUid);
+  const from = desktop.prepare('SELECT id, record_uid FROM class_groups WHERE id = ?').get(her.current_class_id);
+  const to = desktop.prepare('SELECT id, record_uid FROM class_groups WHERE id <> ? ORDER BY level_order LIMIT 1')
+    .get(her.current_class_id);
+
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare('UPDATE students SET current_class_id = ? WHERE record_uid = ?').run(to.id, akosuaUid);
+  const moved = wire.encode(desktop, desktop.prepare(
+    "SELECT * FROM sync_journal WHERE record_uid = ? AND op = 'update' ORDER BY seq DESC LIMIT 1").get(akosuaUid));
+
+  ck('the entry names the class she came from as well as the one she went to',
+    moved.before_refs && moved.before_refs.current_class_id
+    && moved.before_refs.current_class_id.uid === from.record_uid,
+    JSON.stringify(moved.before_refs));
+
+  const res = engine.accept(cloud, [moved], { side: 'cloud', device: DESK_DEVICE });
+  const there = cloud.prepare(`SELECT c.record_uid FROM students s JOIN class_groups c ON c.id = s.current_class_id
+                                WHERE s.record_uid = ?`).get(akosuaUid);
+  ck('...so the move is applied rather than refused as a clash',
+    there && there.record_uid === to.record_uid,
+    `${JSON.stringify(res.applied)} — she is in ${there && there.record_uid}`);
+}
+
+// ── the chain the whole first-school migration hangs on ────────────────────
+console.log('\n── an existing school\'s staff accounts reach the cloud ──');
+{
+  // The case: a school that has been running offline for years has its own
+  // Proprietor, who is a stranger to the cloud. Adoption has to carry that
+  // person up — and the receiving side refuses an unattributed change to a
+  // school's accounts, so the pass cannot be attributed to them. If this
+  // chain is broken, every staff account the school already had is refused
+  // and nobody can sign in online.
+  const adoptLib = require(path.join(ROOT, 'electron/db/adopt.js'));
+  const { uuidv7 } = require(path.join(ROOT, 'electron/utils/uid.js'));
+
+  const school = makeDb('desktop');
+  const sky = makeDb('cloud');
+  const device = syncContext.deviceId(school);
+
+  // The cloud's administrator, created when the Super Admin enrolled.
+  syncContext.stamp(sky, { userId: null, source: 'ipc' });
+  sky.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+               VALUES ('nickland-setup', 'x', 'Set Up By Nickland', 1, 1)`).run();
+  const cloudAdmin = sky.prepare("SELECT id, record_uid FROM users WHERE username = 'nickland-setup'").get();
+
+  // The school's own people, from years before any of this.
+  const { dropSyncTriggers } = require(path.join(ROOT, 'electron/db/sync_schema.js'));
+  dropSyncTriggers(school);
+  school.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active, record_uid)
+                  VALUES ('proprietor', 'x', 'The Proprietor', 1, 1, ?)`).run(uuidv7());
+  school.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active, record_uid)
+                  VALUES ('bursar', 'x', 'The Bursar', 6, 1, ?)`).run(uuidv7());
+  applySyncSchema(school);
+  school.prepare("DELETE FROM settings WHERE key = 'cloud_last_journal_at'").run();
+
+  // Activation: the cloud's administrator is materialised locally WITH the
+  // cloud's own identity for them, and pinned as the one the cloud knows.
+  const { __materialiseAdministratorForTest } = require(path.join(ROOT, 'electron/licence/refresh.js'));
+  __materialiseAdministratorForTest(school, {
+    user: { username: 'nickland-setup', full_name: 'Set Up By Nickland',
+            record_uid: cloudAdmin.record_uid },
+    designation: 'Proprietor', must_change_password: false,
+  }, 'a-long-enough-password');
+
+  const localAdmin = school.prepare("SELECT id, record_uid FROM users WHERE username = 'nickland-setup'").get();
+  ck('activation gives the local copy of that person the CLOUD\'s identity',
+    localAdmin && localAdmin.record_uid === cloudAdmin.record_uid,
+    localAdmin && localAdmin.record_uid);
+  ck('...so the first sync cannot push them up as a second administrator',
+    sky.prepare('SELECT COUNT(*) c FROM users WHERE record_uid = ?').get(cloudAdmin.record_uid).c === 1);
+  ck('...and adoption is attributed to them, not to a Proprietor the cloud has never met',
+    adoptLib.adoptingAdministrator(school) === localAdmin.id,
+    `picked user ${adoptLib.adoptingAdministrator(school)}, wanted ${localAdmin.id}`);
+
+  // Now the whole pass, up to a cloud that knows only its own administrator.
+  adoptLib.adopt(school);
+  const transport2 = {
+    post: async (entries) => engine.accept(sky, entries, { side: 'cloud', device }),
+    get: async (since) => engine.serve(sky, { since, device }),
+  };
+  let guard = 0;
+  while (journal.pendingCount(school) > 0 && guard++ < 20) {
+    const up = await engine.upload(school, transport2.post, { batch: 500 });
+    if (!up.ok || !up.pushed) break;
+  }
+
+  ck('the school\'s own Proprietor reaches the cloud',
+    sky.prepare("SELECT COUNT(*) c FROM users WHERE username = 'proprietor'").get().c === 1);
+  ck('...and the bursar with them',
+    sky.prepare("SELECT COUNT(*) c FROM users WHERE username = 'bursar'").get().c === 1);
+  ck('...and nothing was refused as an unattributed change to access',
+    sky.prepare(`SELECT COUNT(*) c FROM sync_conflicts
+                  WHERE cloud_value LIKE 'unattributed%'`).get().c === 0,
+    JSON.stringify(sky.prepare("SELECT cloud_value FROM sync_conflicts LIMIT 1").get() || {}));
+  ck('...and the school has three accounts, not four',
+    sky.prepare('SELECT COUNT(*) c FROM users').get().c === 3,
+    sky.prepare('SELECT username FROM users').all().map(r => r.username).join(', '));
+}
+
+// ── a receipt number is not an integer ─────────────────────────────────────
+console.log('\n── the floor, when receipts look like FE/26/01400 ──');
+{
+  const leases = require(path.join(ROOT, 'electron/db/leases.js'));
+  const school = makeDb('desktop');
+  syncContext.stamp(school, { userId: 1, source: 'ipc' });
+  school.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status)
+                  VALUES ('Mensah', 'Ama', 'ADM-R1', 1, 'active')`).run();
+  const pupil = school.prepare("SELECT id FROM students WHERE index_number = 'ADM-R1'").get();
+
+  // The real shape. CAST('FE/26/01400' AS INTEGER) is 0, which is how the
+  // first version of this read a school on receipt 1,400 as being on none.
+  school.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id)
+                  VALUES (?, 50, '2026-02-01', 'Cash', 'FE/26/01400', 1)`).run(pupil.id);
+  school.prepare(`INSERT INTO settings (key, value, category) VALUES ('receipt_counter', '900', 'system')
+                  ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run();
+  ck('a receipt number in the shape a school actually issues is read',
+    leases.localHighWater(school, 'receipt') === 1401,
+    leases.localHighWater(school, 'receipt'));
+
+  // And the other desks, which draw on the SAME counter with other prefixes.
+  school.prepare(`INSERT INTO books_payments (student_id, amount, payment_date, receipt_number)
+                  VALUES (?, 20, '2026-02-02', 'BK/26/02000')`).run(pupil.id);
+  ck('...from whichever desk issued it, because they share one counter',
+    leases.localHighWater(school, 'receipt') === 2001,
+    leases.localHighWater(school, 'receipt'));
+  ck('...and a six-figure sequence is not truncated',
+    leases.receiptSequence('FE/26/123456') === 123456);
+  ck('...and a device-suffixed number still reads as its block\'s last',
+    leases.receiptSequence('4500-A7F3') === 4500);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
 

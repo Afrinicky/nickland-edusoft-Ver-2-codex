@@ -121,4 +121,109 @@ function status(db) {
   return out;
 }
 
-module.exports = { get, grant, take, status, DEFAULT_BLOCK };
+/**
+ * The lowest number this machine may safely be granted.
+ *
+ * ── Why a lease cannot simply start where the cloud's counter stands ───────
+ *
+ * The first school to come onto the cloud has been running offline for months
+ * and is on receipt 1,204. Its cloud environment was provisioned an hour ago
+ * and its counter is at 1. Granting the obvious block — 1 to 500 — installs a
+ * lease whose very first number is a receipt the school issued last term, and
+ * `payments.receipt_number` is UNIQUE, so the next payment cannot be recorded.
+ *
+ * Worse, it cannot be recovered from by trying again: the number is taken
+ * inside the payment's own transaction, so the failed insert rolls the
+ * consumption back too and the retry lands on the same number for ever.
+ *
+ * So the machine tells the cloud the floor it must start above, and the floor
+ * is the higher of two things: the counter this machine has been using, and
+ * what it has actually ISSUED. The second matters because a database restored
+ * from a backup can have a counter behind its own receipts.
+ */
+// Every table whose receipt numbers come out of the SAME counter. Five of
+// them, with four different prefixes — FE, BK, CT, TR — because a receipt is a
+// receipt whichever desk issued it and they must not collide. `income_records`
+// is deliberately absent: it draws from `transaction_counter` and its numbers
+// are TXN/..., a separate sequence.
+const RECEIPT_TABLES = ['payments', 'receipts', 'books_payments',
+                        'canteen_payments', 'transport_payments'];
+
+// The number inside a receipt number.
+//
+// They are issued as PREFIX/YY/NNNNN — `FE/26/01400` — so the digits that
+// matter are the ones after the last slash. An exhausted block issues
+// `4500-A7F3`, where the part before the dash is the number.
+//
+// Doing this in SQL was the first attempt and it was wrong in a way that only
+// shows up in production: `CAST('FE/26/01400' AS INTEGER)` is 0, because the
+// string does not begin with a digit. The floor then fell back to the stored
+// counter, which is exactly the stale value this function exists to correct —
+// so a restored database would have been handed a block over its own receipts.
+// The local test passed only because its fixture used bare digits.
+function receiptSequence(value) {
+  const text = String(value == null ? '' : value);
+  const tail = text.slice(text.lastIndexOf('/') + 1);
+  const digits = /^\s*(\d+)/.exec(tail);
+  return digits ? parseInt(digits[1], 10) : 0;
+}
+
+/**
+ * The lowest number this machine may safely be granted.
+ *
+ * ── Why a lease cannot simply start where the cloud's counter stands ───────
+ *
+ * The first school to come onto the cloud has been running offline for months
+ * and is on receipt 1,204. Its cloud environment was provisioned an hour ago
+ * and its counter is at 1. Granting the obvious block — 1 to 500 — installs a
+ * lease whose very first number is a receipt the school issued last term, and
+ * `payments.receipt_number` is UNIQUE, so the next payment cannot be recorded.
+ *
+ * Worse, it cannot be recovered from by trying again: the number is taken
+ * inside the payment's own transaction, so the failed insert rolls the
+ * consumption back too and the retry lands on the same number for ever.
+ *
+ * So the machine tells the cloud the floor it must start above, and the floor
+ * is the higher of two things: the counter this machine has been using, and
+ * what it has actually ISSUED across every table that draws on that counter.
+ * The second matters because a database restored from a backup can have a
+ * counter behind its own receipts.
+ */
+function localHighWater(db, kind) {
+  const { getSetting } = require('../utils/idgen');
+  const counterKey = kind === 'receipt' ? 'receipt_counter' : 'next_roll_number';
+  let floor = parseInt(getSetting(db, counterKey, '1'), 10);
+  if (!Number.isInteger(floor) || floor < 1) floor = 1;
+
+  if (kind !== 'receipt') {
+    // Admission numbers are an integer column, so the database can do it.
+    try {
+      const row = db.prepare('SELECT MAX(roll_number) m FROM students').get();
+      const m = row && row.m ? parseInt(row.m, 10) : 0;
+      if (Number.isInteger(m) && m >= floor) floor = m + 1;
+    } catch (_) { /* a table that is not there cannot have issued anything */ }
+    return floor;
+  }
+
+  // Receipt numbers are text in a shape SQLite cannot compare numerically, so
+  // the parsing happens here. It reads every receipt number the school holds,
+  // which sounds heavy and is not: a few thousand short strings, and only when
+  // a block is running low, which is a handful of times a term.
+  let highest = 0;
+  for (const table of RECEIPT_TABLES) {
+    let rows = [];
+    try {
+      rows = db.prepare(`SELECT receipt_number AS n FROM ${table}
+                          WHERE receipt_number IS NOT NULL AND receipt_number <> ''`).all();
+    } catch (_) { continue; }        // a table this installation does not have
+    for (const row of rows) {
+      const n = receiptSequence(row.n);
+      if (n > highest) highest = n;
+    }
+  }
+  if (highest >= floor) floor = highest + 1;
+  return floor;
+}
+
+module.exports = { get, grant, take, status, localHighWater, receiptSequence,
+                   RECEIPT_TABLES, DEFAULT_BLOCK };

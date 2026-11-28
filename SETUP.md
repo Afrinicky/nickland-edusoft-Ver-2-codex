@@ -117,14 +117,16 @@ is what makes applying it automatically safe.)
 
 ### C2 · The service
 
-Deploy with **New → Blueprint**, pointed at this repository. The blueprint is
-`cloud-python/render.yaml`; it builds from the repository root because the
-image builds the app out of `mobile/` as well.
+Deploy to **Cloudflare Containers**: `npx wrangler@4 deploy` from the
+repository root, which is where `wrangler.jsonc` lives — the image builds the
+app out of `mobile/` as well, so the build context has to be the root. The
+whole sequence, with the secrets and the DNS, is in
+[docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
 | Variable | | What it is |
 |---|---|---|
 | `DATABASE_URL` | **set it** | The pooled Postgres string, with `?sslmode=require`. Without it the service refuses to start rather than silently losing every school on restart. |
-| `PORTAL_SECRET` | generated | Signs parent and teacher sessions. Never change it later: every signed-in parent and teacher is signed out the moment you do. |
+| `PORTAL_SECRET` | generated | Signs staff sessions. Never change it later: every signed-in member of staff is signed out the moment you do. |
 | `PLATFORM_ADMIN_KEY` | generated | **Nickland's own key** — the only credential that can bring a school into existence. Copy it out of the dashboard and keep it apart from the school keys every desktop holds. Under 24 characters it is refused and the platform routes stay off. |
 | `PORTAL_BASE_DOMAIN` | **set it** | The domain the schools live under: `edusoft.gh`. One or several, comma-separated. |
 | `LICENCE_SIGNING_KEY` | **set it** | Signs the offline licences every installed desktop runs on. **The service refuses to start without it**, on purpose: a platform that quietly serves every desktop unlicensed looks perfectly healthy and is not discovered until the revenue is. How to make one is below. |

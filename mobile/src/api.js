@@ -273,29 +273,14 @@ export const api = {
   // Public
   info: () => request('/info'),
 
-  // ── One sign-in box, whichever surface this is ────────────────────────────
-  // Nobody at a school gate answers "are you a parent or a member of staff?".
-  // The credential decides: a staff username is tried first, then a parent's
-  // phone or email, and the reply says which surface the account belongs to.
-  // A match ends it, so an account is never authenticated twice against two
-  // different passwords.
-  //
-  // In `online` mode those are two different services, so the app does the
-  // ordering the other two modes do on the server.
+  // ── One sign-in box ───────────────────────────────────────────────────────
+  // Staff only. The box used to try a staff username and then a parent's phone
+  // or email, because nobody at a school gate answers "are you a parent or a
+  // member of staff?". The parent half is gone with the portal, so there is
+  // one table to match against and a failure is simply a failure.
   async onlineSignIn(schoolId, identifier, password) {
-    try {
-      const staff = await school.signIn(schoolId, identifier, password);
-      if (staff && staff.ok) return { ...staff, role: 'staff' };
-    } catch (e) {
-      // 401 means "not a staff account with that password" — try the parents.
-      // Anything else is a real failure and should not be masked by a second
-      // attempt against a different table.
-      if (e.status && e.status !== 401) throw e;
-    }
-    const parent = await schoolRequest('/parent/signin', {
-      method: 'POST', body: { school_id: schoolId, identifier, password },
-    });
-    return { ...parent, role: 'parent' };
+    const staff = await school.signIn(schoolId, identifier, password);
+    return { ...staff, role: 'staff' };
   },
   // The school's crest, name and contact details. Public: the sign-in screen
   // should show the parent their own school before they have typed anything.
@@ -316,14 +301,9 @@ export const api = {
       : request('/auth/login', { method: 'POST', body: { username, password, device } }),
 
   // ── One sign-in box ──
-  // The credential decides which surface this is, not a tab the person had to
-  // press first. The server matches a staff username, then a parent's phone or
-  // email, and says which it found.
-  //
   // The fallback matters in the field: a school that has not yet updated its
-  // desktop answers 404 here, and a teacher must not be locked out by that.
-  // In that case the app does the same two-step itself — staff first, then
-  // parent — which is exactly what the endpoint does server-side.
+  // desktop answers 404 on the combined route, and a teacher must not be
+  // locked out by that. In that case the app asks the staff route directly.
   signIn: async (identifier, password, device) => {
     const id = String(identifier || '').trim();
     // The online school is two services behind one box; `onlineSignIn` does
@@ -338,25 +318,14 @@ export const api = {
       if (e.status !== 404) throw e;
     }
 
-    let staffError = null;
     try {
       const r = await api.staffLogin(id, password, device);
       return { ...r, role: 'staff' };
     } catch (e) {
-      // A 401 here only means "not a staff account with that password"; a
-      // parent may still match. Anything else — rate limited, server down —
-      // is the real answer and stops the attempt.
-      if (e.status && e.status !== 401) throw e;
-      staffError = e;
-    }
-    try {
-      const r = await api.parentLogin(id, password, device);
-      return { ...r, role: 'parent' };
-    } catch (e) {
       if (e.status && e.status !== 401) throw e;
       const err = new Error('Those details did not match an account. Check and try again.');
       err.status = 401;
-      err.cause = staffError;
+      err.cause = e;
       throw err;
     }
   },
@@ -394,28 +363,15 @@ export const api = {
       method: 'POST', token, body: { currentPassword, newPassword, source: SOURCE },
     }),
 
-  parentLogin: (identifier, password, device) =>
-    MODE === 'cloud'
-      ? request('/portal/login', { method: 'POST', body: { school_id: SCHOOL_ID, identifier, password } })
-      : request('/auth/parent/login', { method: 'POST', body: { identifier, password, device } }),
-
   // Authed
   me: (token) => {
-    if (MODE === 'online') {
-      return ROLE === 'parent'
-        ? schoolRequest('/parent/me', { token })
-            .then(r => ({ ...r, role: 'parent', mode: 'online' }))
-        : school.me(token).then(r => ({ ...r, mode: 'online' }));
-    }
+    if (MODE === 'online') return school.me(token).then(r => ({ ...r, mode: 'online' }));
     if (MODE !== 'cloud') return request('/me', { token });
-    if (ROLE === 'staff') return request('/staff/me', { token });
-    return request('/portal/me', { token })
-      .then(r => ({ ok: true, role: 'parent', parent: r.parent, school: r.school, mode: 'cloud' }));
+    return request('/staff/me', { token });
   },
   logout: (token) => {
     if (MODE === 'online') {
-      return schoolRequest(ROLE === 'parent' ? '/parent/signout' : '/signout',
-        { method: 'POST', token }).catch(() => ({ ok: true }));
+      return schoolRequest('/signout', { method: 'POST', token }).catch(() => ({ ok: true }));
     }
     return MODE === 'cloud' ? Promise.resolve({ ok: true })
                             : request('/auth/logout', { method: 'POST', token });
@@ -1203,22 +1159,27 @@ export const api = {
     MODE === 'online' ? school.payroll(token, month, year)
       : MODE === 'cloud' ? hostOnly('Payroll')()
                          : request(`/finance/payroll${qs({ month, year })}`, { token }),
+  // `online` answers the same as `cloud` now. The portal that created these
+  // intents is gone, so the online school has none and never will until it
+  // returns — and saying "this needs the school's own system" is both true and
+  // what the screen already knows how to show. The school's own counter still
+  // takes mobile money; that is the desktop, over the LAN, below.
   financeOnline: (token, status) =>
-    MODE === 'online' ? school.onlinePayments(token, status)
+    MODE === 'online' ? hostOnly('Payments taken online')()
       : MODE === 'cloud' ? hostOnly('Payments taken online')()
                          : request(`/finance/online${qs({ status })}`, { token }),
   financeAcknowledge: (token, id, method) =>
-    MODE === 'online' ? school.acknowledgeIntent(token, id, method)
+    MODE === 'online' ? hostOnly('Confirming a payment')()
       : MODE === 'cloud' ? hostOnly('Confirming a payment')()
                          : request(`/finance/online/${id}/acknowledge`, { method: 'POST', token, body: { method } }),
   // Asking the gateway what really happened to a charge nobody heard back
   // about. The office's own "did this actually go through?" button.
   verifyPayment: (token, id) =>
-    MODE === 'online' ? school.verifyIntent(token, id)
+    MODE === 'online' ? hostOnly('Verifying a payment')()
       : MODE === 'cloud' ? hostOnly('Verifying a payment')()
                          : request(`/finance/online/${id}/verify`, { method: 'POST', token }),
   financeReject: (token, id, reason) =>
-    MODE === 'online' ? school.rejectIntent(token, id, reason)
+    MODE === 'online' ? hostOnly('Rejecting a payment')()
       : MODE === 'cloud' ? hostOnly('Rejecting a payment')()
                          : request(`/finance/online/${id}/reject`, { method: 'POST', token, body: { reason } }),
 
@@ -1712,12 +1673,10 @@ export const school = {
   booksSheet: (token, classId, academicYearId) =>
     schoolRequest('/books/sheet', { token, query: { classId, academicYearId } }),
   chargeBooks: (token, body) => schoolRequest('/books/charge', { method: 'POST', token, body }),
-  onlinePayments: (token, status) => schoolRequest('/fees/online', { token, query: { status } }),
-  acknowledgeIntent: (token, id, method) =>
-    schoolRequest(`/fees/online/${id}/acknowledge`, { method: 'POST', token, body: { method } }),
-  rejectIntent: (token, id, reason) =>
-    schoolRequest(`/fees/online/${id}/reject`, { method: 'POST', token, body: { reason } }),
-  verifyIntent: (token, id) => schoolRequest(`/fees/online/${id}/verify`, { method: 'POST', token }),
+  // The four /fees/online calls were here. They reconciled the payment intents
+  // a parent started through the portal; the portal is gone and so are the
+  // routes. The school's own counter still takes mobile money — that is the
+  // desktop, reached over the school's network.
 
   income: (token, query) => schoolRequest('/finance/income', { token, query }),
   recordIncome: (token, body) => schoolRequest('/finance/income', { method: 'POST', token, body }),

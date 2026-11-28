@@ -1827,17 +1827,6 @@ function createApiServer(db, opts = {}) {
       if (!ctx) return json(res, 401, { ok: false, error: 'Account not found' });
     }
 
-    // The LAN REST routes do not pass through ipc/_guard.js — they check
-    // permissions themselves with can() — so this is where they tell the
-    // journal who is writing. Without it, every register marked and every
-    // payment taken from a phone would be journalled with no user against it.
-    try {
-      require('../db/sync_context').stamp(db, {
-        userId: ctx && ctx.user ? ctx.user.id : null,
-        source: 'lan',
-      });
-    } catch (_) { /* an unattributed entry beats a refused request */ }
-
     let body = {};
     let rawBody = null;
     if (req.method === 'POST' || req.method === 'PUT') {
@@ -1858,6 +1847,29 @@ function createApiServer(db, opts = {}) {
           error: `That is more than this can accept in one request (${mb}MB). Send a smaller file.` });
       }
     }
+    // The LAN REST routes do not pass through ipc/_guard.js — they check
+    // permissions themselves with can() — so this is where they tell the
+    // journal who is writing. Without it, every register marked and every
+    // payment taken from a phone would be journalled with no user against it.
+    //
+    // HERE, and not before the body is read, which is where it used to be and
+    // was wrong. `sync_context` is one row, and reading a request body is an
+    // await: two overlapping POSTs would stamp, suspend, stamp again, and then
+    // resume in the other order, so one teacher's register could be journalled
+    // under another's name. This is the last statement before the handler
+    // runs, and better-sqlite3 is synchronous, so from here to the handler's
+    // writes nothing else can interleave.
+    //
+    // The cloud has the same hazard and solves it differently — session
+    // settings per connection rather than a shared row — because there a dozen
+    // requests really are in flight at once. See cloud-python/app/school/db.py.
+    try {
+      require('../db/sync_context').stamp(db, {
+        userId: ctx && ctx.user ? ctx.user.id : null,
+        source: 'lan',
+      });
+    } catch (_) { /* an unattributed entry beats a refused request */ }
+
     try {
       await route.handler(ctx, req, res, routeParams, body, ip, tokenId, parsed.query || {}, rawBody);
     } catch (e) {

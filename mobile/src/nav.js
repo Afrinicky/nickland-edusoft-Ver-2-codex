@@ -13,23 +13,11 @@
 // part of it. See src/modules.js for what replaced it, and
 // ARCHITECTURE-PORTALS.md §2 for why.
 
-export const PARENT_NAV = [
-  { key: 'children', href: '/parent', label: 'My children', short: 'Children', icon: 'users', group: 'Home', match: ['/parent/child'], always: true },
-  { key: 'notifications', href: '/parent/notifications', label: 'Notices', short: 'Notices', icon: 'bell', group: 'Home', always: true },
-  { key: 'messages', href: '/parent/messages', label: 'Messages', short: 'Messages', icon: 'chat', group: 'Home', match: ['/parent/message'], always: true },
-  { key: 'account', href: '/parent/account', label: 'Account', short: 'Account', icon: 'gear', group: 'Me', always: true },
-];
-
-export const PARENT_PRIMARY = ['children', 'notifications', 'action', 'messages', 'account'];
-
-// A parent's middle button is not "add" — a parent creates nothing here. It is
-// the thing they open the app to do when something is wrong: reach a person.
-export const PARENT_QUICK = [
-  { key: 'messages',      label: 'Message a teacher', hint: 'Start or continue a conversation' },
-  { key: 'notifications', label: "Read the school's notices", hint: 'The latest first' },
-  { key: 'children',      label: "Open a child's record", hint: 'Marks, register, bill, conduct' },
-];
-
+// The parent navigation lived here. The portal is gone for this release — not
+// hidden behind a flag but removed, so it costs nothing to build, nothing to
+// ship and nothing to serve. The `parents` and `parent_students` tables keep
+// every row and the office still provisions accounts, so bringing it back is
+// writing a screen again rather than recovering data.
 /**
  * The quick actions this account can actually reach.
  *
@@ -48,13 +36,9 @@ export function quickActions(spec, visibleItems) {
     .filter(Boolean);
 }
 
-// One place a navigation is looked up, so a layout is four lines.
-export const PORTAL_NAV = {
-  parent: { title: 'Parent', items: PARENT_NAV, primary: PARENT_PRIMARY, quick: PARENT_QUICK,
-            accountHref: '/parent/account', actionIcon: 'chat',
-            actionLabel: 'Reach the school',
-            actionHint: 'A question, an absence, a bill — start here.' },
-};
+// One place a navigation is looked up, so a layout is four lines. Staff only
+// now; see the note above.
+export const PORTAL_NAV = {};
 
 const ACTION_KEY = { view: 'canView', create: 'canCreate', edit: 'canEdit', delete: 'canDelete' };
 

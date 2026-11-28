@@ -42,13 +42,22 @@ DEFAULT_BLOCK = {"receipt": 500, "admission": 100}
 MAX_BLOCK = 5000
 
 
-def grant(db, kind, size=None, device=None):
+def grant(db, kind, size=None, device=None, floor=None):
     """Carve a block off the school's counter and return it.
 
     Atomic: the counter row is locked for the duration, so two desktops asking
     at the same moment get different blocks rather than the same one. That is
     not theoretical — a school switching on two computers on the same morning
     is exactly when this is first called.
+
+    `floor` is the lowest number the asking machine may be given, and it is
+    what makes this safe for a school that already exists. Such a school is on
+    receipt 1,204 while the cloud environment provisioned for it an hour ago
+    has a counter at 1; a block starting at 1 would hand it numbers it issued
+    last term, and `receipt_number` is UNIQUE, so the next payment could not be
+    recorded at all. The counter is advanced to the floor before the block is
+    cut, which also brings the CLOUD'S own numbering past the school's history
+    — otherwise the same collision would simply happen on the web instead.
     """
     kind = str(kind or "")
     if kind not in COUNTERS:
@@ -69,6 +78,12 @@ def grant(db, kind, size=None, device=None):
             start = 1
         if start < 1:
             start = 1
+        try:
+            asked = int(floor) if floor is not None else 0
+        except (TypeError, ValueError):
+            asked = 0
+        if asked > start:
+            start = asked
         end = start + size - 1
         tx.run("""INSERT INTO settings (key, value, category) VALUES (%s, %s, 'system')
                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""",

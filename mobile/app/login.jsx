@@ -67,13 +67,9 @@ export default function Login() {
     try {
       const res = await api.signIn(form.identifier, form.password, DEVICE);
 
-      // Over the internet, staff and parents have separate `me` endpoints and
-      // the token does not say which it is. Set the role from what the sign-in
-      // just told us, before asking — otherwise a teacher's token is presented
-      // to the parent endpoint and comes back 401, which reads as a bad
-      // password all over again.
-      const role = res.role === 'staff' ? 'staff' : 'parent';
-      setRole(role);
+      // Staff only since the parent portal was removed. The role is still set
+      // because the API layer reads it to choose an endpoint.
+      setRole('staff');
       const me = await api.me(res.token);
       await signIn(res.token, me);
 
@@ -86,9 +82,7 @@ export default function Login() {
       // between: a bursar and a head teacher open the same home and see
       // different things on it, exactly as they do on the desktop.
       router.replace(
-        me.role === 'parent' ? '/parent'
-          : me.must_change_password ? '/app/account?changePassword=1'
-          : landingHref(me));
+        me.must_change_password ? '/app/account?changePassword=1' : landingHref(me));
     } catch (e) {
       setError(e.message || 'Sign in failed.');
     } finally { setBusy(false); }

@@ -88,7 +88,8 @@ Nothing to load. The service creates its own tables the first time it starts.
 
 1. Go to [render.com](https://render.com) → **New** → **Blueprint**.
 2. Connect your GitHub account and pick this repository.
-3. Render reads `cloud-python/render.yaml` and offers one web service. **Set
+3. **Superseded — see [CLOUDFLARE.md](CLOUDFLARE.md).** This walkthrough was
+   written for Render. **Set
    its region to the same one you chose in B1.**
 4. It will ask you for the variables marked `sync: false`. Fill in:
 

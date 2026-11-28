@@ -160,10 +160,10 @@ This is what lets parents reach their ward's info **from anywhere**, and gives
 you the public website. It's optional — the school runs fine without it — but
 it's the "reach-anywhere" half of the vision.
 
-There are two identical implementations; pick one:
-- **`cloud-python/`** — Python/FastAPI, with `Dockerfile`, `render.yaml` and
-  `fly.toml` for one-click-ish deploys. **This is the one to deploy.**
-- **`cloud/`** — Node (no framework), kept as the reference implementation.
+**`cloud-python/`** — Python/FastAPI, with a `Dockerfile`, deployed to
+Cloudflare Containers from the repository root. (There was a second Node
+implementation under `cloud/`, kept as a reference. Two implementations of one
+service is exactly the duplication this release removed; it is gone.)
 
 The shape in production: **Vercel** serves the web app, **Render** runs this
 service, **Neon** holds the data. [`WEB_APP.md`](WEB_APP.md) walks through all
@@ -187,19 +187,15 @@ psql "$DATABASE_URL" -f schema.sql           # once, to create the tables
 DATABASE_URL=postgres://…  PORT=8080  npm start
 ```
 
-**Python (`cloud-python/`):** use the included `Dockerfile` / `render.yaml` /
-`fly.toml`, building from the **repository root** — the image also builds the
-parents' app out of `mobile/`. Set `DATABASE_URL` on the platform; the tables
-are created on first boot. Step by step: [`SETUP.md`](../SETUP.md) part C.
+**Python (`cloud-python/`):** use the included `Dockerfile`, building from the
+**repository root** — the image also builds the app out of `mobile/`. Set
+`DATABASE_URL`; the tables are created on first boot. Step by step:
+[`CLOUDFLARE.md`](CLOUDFLARE.md).
 
 You now have a URL like `https://portal.yourschool.com`, and it is the whole
-product: `/` is the parents' and teachers' app, `/api/v1` its API, `/desk` the
-office application, and `/legacy` the old hand-written parent page.
-
-The app can also be deployed separately, on **Vercel** — import the repo
-(`vercel.json` at the root configures the build) and set one environment
-variable, `EXPO_PUBLIC_PORTAL_URL`, to this service's URL. Parents then open the
-Vercel address. See [`WEB_APP.md`](WEB_APP.md).
+product: `/` is the teachers' and staff app, `/api/v1` its API, and `/desk` the
+office application. One origin, one deploy — which is why the apps find their
+API by asking their own origin rather than being told one at build time.
 
 ### 3C. Register each school (tenant)
 
