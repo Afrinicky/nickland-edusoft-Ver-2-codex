@@ -153,14 +153,23 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
   const device = syncContext.deviceId(db);
   const order = dependencyOrder(db);
 
-  // Entries this pass writes are stamped `adopt`, not `ipc`. They are not
-  // things somebody did — they are the state the school was already in — and
-  // an audit trail that claimed a user admitted four hundred pupils at 2am on
-  // the night of the migration would be a lie about every one of them.
+  // Entries this pass writes are stamped `adopt`, not `ipc`, because they are
+  // not things somebody did — they are the state the school was already in.
+  // An audit trail claiming a user admitted four hundred pupils at 2am on the
+  // night of the migration would be a lie about every one of them, and the
+  // source is what stops anybody reading it that way.
+  //
+  // They ARE attributed, to the school's own administrator, and that is a
+  // narrower claim than it looks: not "this person entered this row" but "this
+  // person is answerable for bringing the school's records across". It is also
+  // what makes the pass possible at all, because the receiving side refuses an
+  // unattributed change to a school's user accounts (db/modules.js) — and the
+  // accounts are part of what has to come across.
+  const administrator = adoptingAdministrator(db);
   const insert = db.prepare(`
     INSERT INTO sync_journal
       (entry_uid, record_uid, table_name, op, after_json, device_id, user_id, source, happened_at)
-    VALUES (?, ?, ?, 'insert', ?, ?, NULL, 'adopt', ?)
+    VALUES (?, ?, ?, 'insert', ?, ?, ?, 'adopt', ?)
   `);
 
   for (const table of order) {
@@ -189,7 +198,7 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
         const image = {};
         for (const c of cols) image[c] = row[c];
         insert.run(uuidv7(), row.record_uid, table, JSON.stringify(image), device,
-          row.created_at || row.updated_at || null);
+          administrator, row.created_at || row.updated_at || null);
         written++;
       }
     });
@@ -211,6 +220,34 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
     } catch (_) { /* the journal is written either way; the flag is bookkeeping */ }
   }
   return report;
+}
+
+/**
+ * The school's own administrator, as the person answerable for the adoption.
+ *
+ * The highest-privilege active account, by the order the seeded designations
+ * are in: Proprietor, then Super Admin, then Head Teacher. Those are system
+ * designations with fixed ids on every database, so this is the same question
+ * asked the same way everywhere.
+ *
+ * Null when the school has nobody — a database with no active users has no
+ * accounts worth carrying across either, and the rest of the pass still runs.
+ */
+function adoptingAdministrator(db) {
+  try {
+    const row = db.prepare(`
+      SELECT u.id FROM users u
+        LEFT JOIN designations d ON d.id = u.designation_id
+       WHERE u.is_active = 1
+       ORDER BY CASE d.name
+                  WHEN 'Proprietor' THEN 1
+                  WHEN 'Super Admin' THEN 2
+                  WHEN 'Head Teacher' THEN 3
+                  ELSE 9 END, u.id ASC
+       LIMIT 1
+    `).get();
+    return row ? row.id : null;
+  } catch (_) { return null; }
 }
 
 function completedAt(db) {
@@ -247,4 +284,4 @@ function status(db) {
   return { completed_at: completedAt(db), needed: needed(db), pending_adoption_entries: pending };
 }
 
-module.exports = { adopt, needed, status, completedAt, dependencyOrder, seedUids, RAN_KEY };
+module.exports = { adopt, needed, status, completedAt, dependencyOrder, seedUids, adoptingAdministrator, RAN_KEY };

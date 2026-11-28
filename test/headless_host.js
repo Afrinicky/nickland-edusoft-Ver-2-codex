@@ -27,15 +27,26 @@ const ROOT = path.resolve(__dirname, '..');
 let pass = 0, fail = 0;
 const ck = (n, c) => { c ? pass++ : fail++; console.log((c ? '✓' : '✗') + ' ' + n); };
 
+// The guard has to OPEN a database, not merely require the module.
+//
+// better-sqlite3 loads its native binding lazily, so `require` succeeds on a
+// checkout installed with --ignore-scripts and the binding is not looked for
+// until something tries to use it. This guard required and stopped, which
+// meant it never fired: the suite went on and died later with a bindings
+// error, which reads as a broken test rather than an absent dependency.
+//
+// Nobody found out because CI used to name its suites by hand and this one
+// was not among them. It is now, and the guard has to be real.
+let Database;
 try {
-  require(path.join(ROOT, 'node_modules/better-sqlite3'));
+  Database = require(path.join(ROOT, 'node_modules/better-sqlite3'));
+  new Database(':memory:').close();
 } catch (_) {
   console.log('better-sqlite3 is not built for Node here — skipping the headless host.');
   console.log('  Build it with: npm rebuild better-sqlite3 --build-from-source');
   process.exit(0);
 }
 
-const Database = require(path.join(ROOT, 'node_modules/better-sqlite3'));
 const bcrypt = require(path.join(ROOT, 'node_modules/bcryptjs'));
 
 function req(port, method, p, { token, body } = {}) {

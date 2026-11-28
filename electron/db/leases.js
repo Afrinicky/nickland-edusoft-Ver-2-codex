@@ -121,4 +121,45 @@ function status(db) {
   return out;
 }
 
-module.exports = { get, grant, take, status, DEFAULT_BLOCK };
+/**
+ * The lowest number this machine may safely be granted.
+ *
+ * ── Why a lease cannot simply start where the cloud's counter stands ───────
+ *
+ * The first school to come onto the cloud has been running offline for months
+ * and is on receipt 1,204. Its cloud environment was provisioned an hour ago
+ * and its counter is at 1. Granting the obvious block — 1 to 500 — installs a
+ * lease whose very first number is a receipt the school issued last term, and
+ * `payments.receipt_number` is UNIQUE, so the next payment cannot be recorded.
+ *
+ * Worse, it cannot be recovered from by trying again: the number is taken
+ * inside the payment's own transaction, so the failed insert rolls the
+ * consumption back too and the retry lands on the same number for ever.
+ *
+ * So the machine tells the cloud the floor it must start above, and the floor
+ * is the higher of two things: the counter this machine has been using, and
+ * what it has actually ISSUED. The second matters because a database restored
+ * from a backup can have a counter behind its own receipts.
+ */
+function localHighWater(db, kind) {
+  const { getSetting } = require('../utils/idgen');
+  const counterKey = kind === 'receipt' ? 'receipt_counter' : 'next_roll_number';
+  let floor = parseInt(getSetting(db, counterKey, '1'), 10);
+  if (!Number.isInteger(floor) || floor < 1) floor = 1;
+
+  // What has actually been issued. A suffixed number (`4500-A7F3`) is not an
+  // integer and CAST stops at the dash, which is the behaviour wanted here:
+  // 4500-A7F3 came out of block ending 4500, so 4500 is the right floor.
+  const issued = kind === 'receipt'
+    ? 'SELECT MAX(CAST(receipt_number AS INTEGER)) m FROM payments'
+    : 'SELECT MAX(roll_number) m FROM students';
+  try {
+    const row = db.prepare(issued).get();
+    const m = row && row.m ? parseInt(row.m, 10) : 0;
+    if (Number.isInteger(m) && m >= floor) floor = m + 1;
+  } catch (_) { /* a table that is not there cannot have issued anything */ }
+
+  return floor;
+}
+
+module.exports = { get, grant, take, status, localHighWater, DEFAULT_BLOCK };

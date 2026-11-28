@@ -1477,7 +1477,8 @@ def create_app(store=None) -> FastAPI:
         if not db.exists():
             return _err(404, "That school has no database here.")
         result = lease_lib.grant(db, body.get("kind"), body.get("size"),
-                                 device=school.get("device_id"))
+                                 device=school.get("device_id"),
+                                 floor=body.get("floor"))
         if not result.get("ok"):
             return _err(400, result.get("error") or "That lease could not be granted.")
         return result

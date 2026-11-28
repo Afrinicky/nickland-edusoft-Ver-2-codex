@@ -31,6 +31,7 @@
 
 const { isFinancial, isSynced } = require('../../db/sync_tables');
 const { authorityFor } = require('../../db/authority');
+const { moduleFor, requiresNamedActor, ACTION_FOR_OP } = require('../../db/modules');
 const wire = require('./wire');
 
 // ── the three-way rule (from apply_staff.js, unchanged in behaviour) ────────
@@ -126,6 +127,47 @@ function recordConflict(db, row) {
   } catch (_) { /* never let bookkeeping stop the rest of the batch */ }
 }
 
+/**
+ * May the person this entry names do this, here?
+ *
+ * Returns null when the entry may be applied, or a reason when it may not.
+ *
+ * Resolved against the RECEIVING database, not against anything the entry
+ * says: the sender's idea of a teacher's permissions is a copy that can be
+ * stale, and an account revoked this morning may still look valid in a batch
+ * stamped last night. That is `apply_staff.js`'s first rule, and this is the
+ * generalised version of it.
+ */
+function refuseByPermission(db, entry, actorId) {
+  const table = entry.table;
+
+  // Accounts and permissions: a machine's own credential is not authority to
+  // change what credentials are worth. A named person has to be answerable.
+  if (requiresNamedActor(table) && actorId == null) {
+    return 'unattributed_change_to_access';
+  }
+  if (actorId == null) return null;          // see db/modules.js on why this is allowed
+
+  let user = null;
+  try {
+    user = db.prepare('SELECT id, is_active FROM users WHERE id = ?').get(actorId);
+  } catch (_) { user = null; }
+  if (!user) return 'actor_unknown_here';
+  if (!user.is_active) return 'actor_no_longer_active';
+
+  const mod = moduleFor(table) || 'settings';   // an unclassified table takes the strictest
+  const action = ACTION_FOR_OP[entry.op] || 'edit';
+  let perms = null;
+  try { perms = require('../../ipc/auth').resolveEffectivePermissions(db, actorId); }
+  catch (_) { perms = null; }
+  if (!perms) return null;                   // cannot read them; the device's authority stands
+
+  const p = perms[mod];
+  const key = { view: 'canView', create: 'canCreate', edit: 'canEdit', delete: 'canDelete' }[action];
+  if (!p || !p[key]) return `actor_may_not_${action}_${mod}`;
+  return null;
+}
+
 function localRow(db, table, recordUid) {
   try { return db.prepare(`SELECT * FROM ${table} WHERE record_uid = ?`).get(recordUid) || null; }
   catch (_) { return null; }
@@ -161,6 +203,21 @@ function applyEntry(db, entry, { side = 'desktop', actorId = null } = {}) {
     // The one case that is neither success nor failure. Nothing is written and
     // nothing is remembered, so the entry is tried again next cycle.
     return { status: 'deferred', reason: 'awaiting_' + resolved.missing.join(','), missing: resolved.missing };
+  }
+
+  // Checked after the references resolve and before anything is written, so a
+  // refusal is recorded once rather than on every retry of a deferred entry.
+  const refusal = refuseByPermission(db, entry, user);
+  if (refusal) {
+    recordConflict(db, {
+      change_type: `sync:${entry.op}`, change_uuid: entry.entry_uid,
+      entity_type: entry.table, field: null,
+      cloud_value: String(refusal),
+      local_value: entry.after ? JSON.stringify(entry.after).slice(0, 2000) : null,
+      user_id: user,
+    });
+    remember(db, entry, 'refused');
+    return { status: 'refused', reason: refusal };
   }
 
   const existing = localRow(db, entry.table, entry.record_uid);
@@ -229,11 +286,18 @@ function updateRow(db, entry, incoming, { existing, authority, incomingWins, use
   }
 
   const base = entry.before || undefined;
+  // The before image's foreign keys, as THIS database numbers them. Compared
+  // raw they are the sender's integers, and the comparison would be between
+  // two databases' numbering rather than between two values. See
+  // wire.resolveBefore for why a reference it cannot find is simply dropped.
+  const baseRefs = wire.resolveBefore(db, entry);
   const sets = {}; const conflicts = [];
 
   for (const [column, value] of Object.entries(incoming)) {
-    const baseValue = base && Object.prototype.hasOwnProperty.call(base, column)
-      ? base[column] : undefined;
+    const baseValue = Object.prototype.hasOwnProperty.call(baseRefs, column)
+      ? baseRefs[column]
+      : (base && Object.prototype.hasOwnProperty.call(base, column) && !(entry.before_refs || {})[column]
+        ? base[column] : undefined);
     const verdict = decide(existing[column], baseValue, value);
     if (verdict === 'noop') continue;
     if (verdict === 'applied') { sets[column] = value; continue; }
@@ -309,4 +373,4 @@ function applyDelete(db, entry, { existing, authority, user }) {
   return { status: 'applied', op: 'delete', authority };
 }
 
-module.exports = { applyEntry, decide, sameValue, recordConflict, seen, columnsOf };
+module.exports = { applyEntry, decide, sameValue, recordConflict, seen, columnsOf, refuseByPermission };

@@ -566,6 +566,152 @@ console.log('\n── adopting a school that has been offline for months ──'
     !!adoptLib.completedAt(old) && adoptLib.needed(old) === false);
 }
 
+// ── what a stolen machine credential may not do ────────────────────────────
+console.log('\n── an entry is not authority on its own ──');
+{
+  const modules = require(path.join(ROOT, 'electron/db/modules.js'));
+  ck('every table that crosses is mapped to a module somebody can be denied',
+    modules.unmapped(SYNCED).length === 0, modules.unmapped(SYNCED).join(', '));
+
+  // The journal route widened what a device credential can do: before it, a
+  // device token pushed collapsed projections; after it, it can write any
+  // synced table — and `users` is a synced table. So an entry that would grant
+  // somebody access has to name a person who may grant it.
+  const forged = {
+    entry_uid: 'forged-1', record_uid: 'forged-user-uid', table: 'users', op: 'insert',
+    after: { username: 'backdoor', password_hash: 'x', full_name: 'Nobody',
+             designation_id: 1, is_active: 1 },
+    refs: {}, device_id: DESK_DEVICE, actor_uid: null,
+  };
+  engine.accept(cloud, [forged], { side: 'cloud', device: DESK_DEVICE });
+  ck('an unattributed account cannot be created by a machine credential alone',
+    !cloud.prepare("SELECT 1 FROM users WHERE username = 'backdoor'").get());
+  ck('...and the attempt is on the record rather than silently dropped',
+    !!cloud.prepare(`SELECT 1 FROM sync_conflicts WHERE entity_type = 'users'
+                      AND cloud_value LIKE 'unattributed%'`).get());
+
+  // Naming somebody is not enough either: it has to be somebody who may.
+  syncContext.stamp(cloud, { userId: 1, source: 'ipc' });
+  cloud.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+                 VALUES ('teacher1', 'x', 'A Teacher', 4, 1)`).run();
+  const teacher = cloud.prepare("SELECT id, record_uid FROM users WHERE username = 'teacher1'").get();
+  const claimed = {
+    entry_uid: 'forged-2', record_uid: 'forged-user-2', table: 'users', op: 'insert',
+    after: { username: 'backdoor2', password_hash: 'x', full_name: 'Nobody',
+             designation_id: 1, is_active: 1 },
+    refs: {}, device_id: DESK_DEVICE, actor_uid: teacher.record_uid,
+  };
+  engine.accept(cloud, [claimed], { side: 'cloud', device: DESK_DEVICE });
+  ck('...nor by naming a class teacher, who may not grant access',
+    !cloud.prepare("SELECT 1 FROM users WHERE username = 'backdoor2'").get());
+
+  // And the permission is read HERE, so an account revoked on this side cannot
+  // act on an entry stamped before it was.
+  //
+  // The administrator is created rather than looked for: a seeded database has
+  // designations and no people, so looking would have found nobody and the
+  // positive half of this — that somebody who MAY still can — would have been
+  // skipped without saying so.
+  cloud.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+                 VALUES ('head1', 'x', 'The Head', 1, 1)`).run();
+  const head = cloud.prepare("SELECT id, record_uid FROM users WHERE username = 'head1'").get();
+  ck('the school has an administrator to act', !!head);
+  {
+    const legitimate = {
+      entry_uid: 'legit-1', record_uid: 'new-user-uid', table: 'users', op: 'insert',
+      after: { username: 'bursar', password_hash: 'x', full_name: 'A Bursar',
+               designation_id: 6, is_active: 1 },
+      refs: {}, device_id: DESK_DEVICE, actor_uid: head.record_uid,
+    };
+    engine.accept(cloud, [legitimate], { side: 'cloud', device: DESK_DEVICE });
+    ck('...while the administrator who may, does',
+      !!cloud.prepare("SELECT 1 FROM users WHERE username = 'bursar'").get());
+
+    cloud.prepare('UPDATE users SET is_active = 0 WHERE id = ?').run(head.id);
+    const afterRevoke = {
+      entry_uid: 'legit-2', record_uid: 'new-user-uid-2', table: 'users', op: 'insert',
+      after: { username: 'bursar2', password_hash: 'x', full_name: 'Another',
+               designation_id: 6, is_active: 1 },
+      refs: {}, device_id: DESK_DEVICE, actor_uid: head.record_uid,
+    };
+    engine.accept(cloud, [afterRevoke], { side: 'cloud', device: DESK_DEVICE });
+    ck('...and stops as soon as the account is revoked HERE, whatever the entry says',
+      !cloud.prepare("SELECT 1 FROM users WHERE username = 'bursar2'").get());
+    cloud.prepare('UPDATE users SET is_active = 1 WHERE id = ?').run(head.id);
+  }
+
+  // A register is not an access change, so it still travels unattributed —
+  // which is what keeps migrations, backups and adoption working.
+  ck('a pupil record still crosses without a named actor',
+    modules.requiresNamedActor('students') === false
+    && modules.requiresNamedActor('designation_permissions') === true);
+}
+
+// ── a number a school already issued ───────────────────────────────────────
+console.log('\n── a lease cannot start underneath a school\'s own receipts ──');
+{
+  const leases = require(path.join(ROOT, 'electron/db/leases.js'));
+  const school = makeDb('desktop');
+  // A school mid-year: its counter says 1,205 and its last receipt was 1,204.
+  school.prepare(`INSERT INTO settings (key, value, category) VALUES ('receipt_counter', '1205', 'system')
+                  ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run();
+  ck('the floor it must be granted above is its own counter',
+    leases.localHighWater(school, 'receipt') === 1205,
+    leases.localHighWater(school, 'receipt'));
+
+  // And a database restored from a backup, whose counter is behind what it
+  // actually issued. The receipts are the truth, not the counter.
+  syncContext.stamp(school, { userId: 1, source: 'ipc' });
+  school.prepare(`INSERT INTO students (surname, first_name, index_number, current_class_id, status)
+                  VALUES ('Mensah', 'Ama', 'ADM-L1', 1, 'active')`).run();
+  const pupil = school.prepare("SELECT id FROM students WHERE index_number = 'ADM-L1'").get();
+  school.prepare(`INSERT INTO payments (student_id, amount, payment_date, payment_method, receipt_number, term_id)
+                  VALUES (?, 50, '2026-02-01', 'Cash', '1400', 1)`).run(pupil.id);
+  school.prepare("UPDATE settings SET value = '900' WHERE key = 'receipt_counter'").run();
+  ck('...or what it has actually issued, when a restored counter is behind',
+    leases.localHighWater(school, 'receipt') === 1401,
+    leases.localHighWater(school, 'receipt'));
+
+  // A block granted at 1 would hand back receipt 1,400 and the next payment
+  // could never be recorded — and because the number is taken inside the
+  // payment's own transaction, the retry lands on it again for ever.
+  leases.grant(school, 'receipt', { from: 1, to: 500, deviceId: 'x' });
+  const collides = leases.take(school, 'receipt');
+  ck('...which is why granting from 1 would be a number already on a receipt',
+    collides.value === 1 && !!school.prepare('SELECT 1 FROM payments WHERE receipt_number = ?')
+      .get(String(1400)), 'the floor is what prevents this');
+}
+
+// ── a reference that moved ─────────────────────────────────────────────────
+console.log('\n── a pupil changing class is not a conflict ──');
+{
+  // The before image carries the SENDER'S id for the old class. Compared raw
+  // against the receiver's own id, two databases' numbering look like two
+  // different values and a clean move reads as a clash — which, for a
+  // cloud-authoritative row, keeps the old class and never converges.
+  const her = desktop.prepare('SELECT id, current_class_id FROM students WHERE record_uid = ?').get(akosuaUid);
+  const from = desktop.prepare('SELECT id, record_uid FROM class_groups WHERE id = ?').get(her.current_class_id);
+  const to = desktop.prepare('SELECT id, record_uid FROM class_groups WHERE id <> ? ORDER BY level_order LIMIT 1')
+    .get(her.current_class_id);
+
+  syncContext.stamp(desktop, { userId: 1, source: 'ipc' });
+  desktop.prepare('UPDATE students SET current_class_id = ? WHERE record_uid = ?').run(to.id, akosuaUid);
+  const moved = wire.encode(desktop, desktop.prepare(
+    "SELECT * FROM sync_journal WHERE record_uid = ? AND op = 'update' ORDER BY seq DESC LIMIT 1").get(akosuaUid));
+
+  ck('the entry names the class she came from as well as the one she went to',
+    moved.before_refs && moved.before_refs.current_class_id
+    && moved.before_refs.current_class_id.uid === from.record_uid,
+    JSON.stringify(moved.before_refs));
+
+  const res = engine.accept(cloud, [moved], { side: 'cloud', device: DESK_DEVICE });
+  const there = cloud.prepare(`SELECT c.record_uid FROM students s JOIN class_groups c ON c.id = s.current_class_id
+                                WHERE s.record_uid = ?`).get(akosuaUid);
+  ck('...so the move is applied rather than refused as a clash',
+    there && there.record_uid === to.record_uid,
+    `${JSON.stringify(res.applied)} — she is in ${there && there.record_uid}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
 

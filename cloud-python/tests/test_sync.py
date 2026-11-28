@@ -414,6 +414,91 @@ def main():
     r = client.post("/api/v1/sync/lease", json={"kind": "receipt"})
     ck("...and none of it without a key", r.status_code in (401, 403, 422))
 
+    # ── an entry is not authority on its own ──────────────────────────────
+    print("\n── what a machine credential may not do ──")
+    from app.school import modules as mod_lib
+
+    unmapped = [t for t in authority.SYNCED if not mod_lib.module_for(t)]
+    ck("every table that crosses is mapped to a module somebody can be denied",
+       not unmapped, unmapped[:5])
+
+    forged = entry("users", "insert", str(uuid.uuid4()), device=DESK, after={
+        "username": f"backdoor{tag}", "password_hash": "x", "full_name": "Nobody",
+        "designation_id": 1, "is_active": 1,
+    })
+    sync_lib.accept(db, [forged], device=DESK)
+    ck("an unattributed account cannot be created by a machine credential alone",
+       db.value("SELECT COUNT(*) FROM users WHERE username = %s",
+                (f"backdoor{tag}",)) == 0)
+    ck("...and the attempt is recorded rather than silently dropped",
+       db.value("SELECT COUNT(*) FROM sync_conflicts WHERE entity_type = 'users'"
+                " AND cloud_value LIKE 'unattributed%%'") >= 1)
+
+    teacher_id = db.insert("users", {
+        "username": f"teach{tag}", "password_hash": "x", "full_name": "A Teacher",
+        "designation_id": 4, "is_active": 1})
+    teacher_uid = db.value("SELECT record_uid FROM users WHERE id = %s", (teacher_id,))
+    claimed = entry("users", "insert", str(uuid.uuid4()), device=DESK,
+                    actor_uid=teacher_uid, after={
+                        "username": f"backdoor2{tag}", "password_hash": "x",
+                        "full_name": "Nobody", "designation_id": 1, "is_active": 1})
+    sync_lib.accept(db, [claimed], device=DESK)
+    ck("...nor by naming a class teacher, who may not grant access",
+       db.value("SELECT COUNT(*) FROM users WHERE username = %s",
+                (f"backdoor2{tag}",)) == 0)
+
+    head_uid = db.value("SELECT record_uid FROM users WHERE id = %s", (user_id,))
+    allowed = entry("users", "insert", str(uuid.uuid4()), device=DESK,
+                    actor_uid=head_uid, after={
+                        "username": f"bursar{tag}", "password_hash": "x",
+                        "full_name": "A Bursar", "designation_id": 6, "is_active": 1})
+    sync_lib.accept(db, [allowed], device=DESK)
+    ck("...while the administrator who may, does",
+       db.value("SELECT COUNT(*) FROM users WHERE username = %s", (f"bursar{tag}",)) == 1)
+
+    # The permission is read HERE, so revoking the account stops it at once,
+    # whatever an entry stamped earlier claims.
+    db.run("UPDATE users SET is_active = 0 WHERE id = %s", (user_id,))
+    after_revoke = entry("users", "insert", str(uuid.uuid4()), device=DESK,
+                         actor_uid=head_uid, after={
+                             "username": f"bursar2{tag}", "password_hash": "x",
+                             "full_name": "Another", "designation_id": 6, "is_active": 1})
+    sync_lib.accept(db, [after_revoke], device=DESK)
+    ck("...and stops the moment that account is revoked here",
+       db.value("SELECT COUNT(*) FROM users WHERE username = %s", (f"bursar2{tag}",)) == 0)
+    db.run("UPDATE users SET is_active = 1 WHERE id = %s", (user_id,))
+
+    ck("a pupil record still crosses without a named actor, so adoption works",
+       mod_lib.requires_named_actor("students") is False
+       and mod_lib.requires_named_actor("designation_permissions") is True)
+
+    # ── a lease cannot start underneath a school's own receipts ───────────
+    print("\n── the floor a lease must start above ──")
+    floored = lease_lib.grant(db, "receipt", 100, device=DESK, floor=9000)
+    ck("a machine already on receipt 9,000 is granted from there, not from 1",
+       floored["from"] == 9000, floored)
+    ck("...and the cloud's own numbering is carried past the school's history too",
+       lease_lib.status(db)["receipt"] == floored["to"] + 1)
+    behind = lease_lib.grant(db, "receipt", 10, device=DESK, floor=5)
+    ck("...while a floor below the counter is ignored rather than going backwards",
+       behind["from"] > 9000, behind)
+
+    # ── a reference that moved ────────────────────────────────────────────
+    print("\n── a pupil changing class is not a conflict ──")
+    classes = db.all("SELECT id, record_uid FROM class_groups ORDER BY level_order LIMIT 2")
+    moved = entry("students", "update", pupil_uid, device=DESK,
+                  before={"current_class_id": 999, "first_name": "Akosua"},
+                  after={"current_class_id": 998, "first_name": "Akosua"},
+                  refs={"current_class_id": {"table": "class_groups", "uid": classes[1]["record_uid"]}})
+    moved["before_refs"] = {"current_class_id": {"table": "class_groups",
+                                                 "uid": classes[0]["record_uid"]}}
+    sync_lib.accept(db, [moved], device=DESK)
+    now_in = db.value("SELECT c.record_uid FROM students s"
+                      "  JOIN class_groups c ON c.id = s.current_class_id"
+                      " WHERE s.record_uid = %s", (pupil_uid,))
+    ck("the move is applied rather than refused as a clash between two numberings",
+       now_in == classes[1]["record_uid"], now_in)
+
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

@@ -104,12 +104,32 @@ function encode(db, row) {
     if (image[column] === undefined || image[column] === null) continue;
     refs[column] = { table, uid: uidOf(db, table, image[column]) };
   }
+
+  // The BEFORE image's references, separately, and only when they differ.
+  //
+  // An update that moves a pupil from one class to another carries two
+  // different parent ids, and the receiver needs both translated: the after
+  // image to write, and the before image to compare against. Without this the
+  // comparison puts the receiver's own id next to the SENDER'S id for the old
+  // class, sees two different numbers, and calls a clean change a conflict —
+  // which for a cloud-authoritative row means the old relationship is kept and
+  // the move never happens.
+  const beforeRefs = {};
+  if (before && after) {
+    for (const { column, table } of references(db, row.table_name)) {
+      if (before[column] === undefined || before[column] === null) continue;
+      if (before[column] === after[column]) continue;          // nothing moved
+      beforeRefs[column] = { table, uid: uidOf(db, table, before[column]) };
+    }
+  }
+
   return {
     entry_uid: row.entry_uid,
     record_uid: row.record_uid,
     table: row.table_name,
     op: row.op,
     before, after, refs,
+    before_refs: Object.keys(beforeRefs).length ? beforeRefs : undefined,
     device_id: row.device_id || null,
     actor_uid: row.user_id == null ? null : uidOf(db, 'users', row.user_id),
     txn_id: row.txn_id || null,
@@ -140,9 +160,30 @@ function resolve(db, entry) {
   return { ok: true, columns };
 }
 
+/**
+ * The before image's references, as this database numbers them.
+ *
+ * Unlike `resolve`, a reference that cannot be found here is NOT a reason to
+ * defer. The before image is only ever used to judge whether something moved
+ * underneath an incoming change; a parent this database has never seen is one
+ * the local row cannot be pointing at either, so the honest answer is "no
+ * basis for comparison" — the column is left out and the three-way rule treats
+ * it as an entry with no before image, which applies the change rather than
+ * inventing a conflict out of two numbers that were never comparable.
+ */
+function resolveBefore(db, entry) {
+  const columns = {};
+  for (const [column, ref] of Object.entries(entry.before_refs || {})) {
+    if (!ref || !ref.table || !ref.uid) continue;
+    const id = idOf(db, ref.table, ref.uid);
+    if (id != null) columns[column] = id;
+  }
+  return columns;
+}
+
 /** The acting user, as this database numbers them, or null. */
 function actor(db, entry) {
   return entry.actor_uid ? idOf(db, 'users', entry.actor_uid) : null;
 }
 
-module.exports = { encode, resolve, actor, references, uidOf, idOf };
+module.exports = { encode, resolve, resolveBefore, actor, references, uidOf, idOf };

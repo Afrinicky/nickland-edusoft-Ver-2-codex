@@ -36,6 +36,7 @@ import json
 # resolve the same clash differently, or one side syncing a table the other
 # does not.
 from .authority import FINANCIAL, SYNCED, authority_for
+from .modules import ACTION_FOR_OP, module_for, requires_named_actor
 
 # Never taken from an incoming entry: `id` is the receiving database's own
 # numbering and `record_uid` is set explicitly and must never be rewritten.
@@ -132,6 +133,52 @@ def decide(local, base, incoming):
     return "conflict"
 
 
+def refuse_by_permission(tx, entry, actor_id):
+    """May the person this entry names do this, here?
+
+    None when the entry may be applied, or a reason when it may not.
+
+    Resolved against the RECEIVING database rather than against anything the
+    entry says: the sender's idea of a teacher's permissions is a copy that can
+    be stale, and an account revoked this morning may still look valid in a
+    batch stamped last night.
+
+    The rule that closes the real hole is the first one. The journal route
+    widened what a credential can do — before it, a device token pushed
+    collapsed projections; after it, it can write any synced table, and `users`
+    and `designation_permissions` are synced tables. So an entry touching the
+    tables through which access is granted must NAME somebody who may grant it.
+    """
+    table = entry.get("table")
+    if requires_named_actor(table) and actor_id is None:
+        return "unattributed_change_to_access"
+    if actor_id is None:
+        return None                 # see school/modules.py on why this is allowed
+
+    user = tx.one("SELECT id, is_active FROM users WHERE id = %s", (actor_id,))
+    if not user:
+        return "actor_unknown_here"
+    if not user.get("is_active"):
+        return "actor_no_longer_active"
+
+    from . import security
+    mod = module_for(table) or "settings"       # unclassified takes the strictest
+    action = ACTION_FOR_OP.get(entry.get("op"), "edit")
+    try:
+        perms = security.resolve_effective_permissions(tx, actor_id)
+    except Exception:
+        return None                 # cannot read them; the device's authority stands
+    entry_perms = (perms or {}).get(mod) or {}
+    # resolve_effective_permissions answers in the shape the access screen
+    # uses — canView / canCreate / canEdit / canDelete — not in the verbs an
+    # entry's op maps to.
+    key = {"view": "canView", "create": "canCreate",
+           "edit": "canEdit", "delete": "canDelete"}[action]
+    if not entry_perms.get(key):
+        return f"actor_may_not_{action}_{mod}"
+    return None
+
+
 def _record_conflict(tx, row):
     try:
         tx.run("""
@@ -218,6 +265,20 @@ def apply_entry(tx, entry, synced=None, side="cloud"):
         return {"status": "deferred", "reason": "awaiting_" + ",".join(missing), "missing": missing}
 
     actor = _id_of(tx, "users", entry.get("actor_uid")) if entry.get("actor_uid") else None
+
+    # After the references resolve and before anything is written, so a refusal
+    # is recorded once rather than on every retry of a deferred entry.
+    refusal = refuse_by_permission(tx, entry, actor)
+    if refusal:
+        _record_conflict(tx, {
+            "change_type": f"sync:{op}", "change_uuid": entry.get("entry_uid"),
+            "entity_type": table, "cloud_value": refusal,
+            "local_value": json.dumps(entry.get("after"))[:2000] if entry.get("after") else None,
+            "user_id": actor,
+        })
+        _remember(tx, entry, "refused")
+        return {"status": "refused", "reason": refusal}
+
     existing = tx.one(f'SELECT * FROM "{table}" WHERE record_uid = %s', (uid,))
 
     if op == "delete":
@@ -277,9 +338,35 @@ def _update(tx, entry, incoming, existing, verdict, incoming_wins, actor):
         return {"status": "noop", "reason": "financial_row_exists", "authority": verdict}
 
     before = entry.get("before") if isinstance(entry.get("before"), dict) else None
+    before_refs = entry.get("before_refs") or {}
+    # The before image's foreign keys, as THIS database numbers them. Compared
+    # raw they are the sender's integers, and the comparison would be between
+    # two databases' numbering rather than between two values — a clean change
+    # of class read as a conflict, which for a cloud-authoritative row keeps
+    # the old relationship and never converges.
+    #
+    # A reference this database has never seen is dropped rather than deferred:
+    # a parent it does not have is one the local row cannot be pointing at
+    # either, so there is no basis for comparison and the three-way rule should
+    # treat the column as having no before image.
+    base_refs = {}
+    for column, ref in before_refs.items():
+        if not isinstance(ref, dict) or not ref.get("table") or not ref.get("uid"):
+            continue
+        found = _id_of(tx, ref["table"], ref["uid"])
+        if found is not None:
+            base_refs[column] = found
+
     sets, conflicts = {}, []
     for column, value in incoming.items():
-        base = before[column] if (before and column in before) else _MISSING
+        if column in base_refs:
+            base = base_refs[column]
+        elif column in before_refs:
+            base = _MISSING           # the sender named a parent we do not have
+        elif before and column in before:
+            base = before[column]
+        else:
+            base = _MISSING
         outcome = decide(existing.get(column), base, value)
         if outcome == "noop":
             continue
@@ -527,12 +614,25 @@ def _encode(db, row):
         if value is None:
             continue
         refs[column] = {"table": parent, "uid": _uid_of(db, parent, value)}
+
+    # The before image's references, separately, and only where they moved.
+    # The receiver needs both translated: the after image to write, the before
+    # image to compare against.
+    before_refs = {}
+    if before and after:
+        for column, parent in _references(db, row["table_name"]):
+            old_value = before.get(column)
+            if old_value is None or old_value == after.get(column):
+                continue
+            before_refs[column] = {"table": parent, "uid": _uid_of(db, parent, old_value)}
+
     return {
         "entry_uid": row["entry_uid"],
         "record_uid": row["record_uid"],
         "table": row["table_name"],
         "op": row["op"],
         "before": before, "after": after, "refs": refs,
+        "before_refs": before_refs or None,
         "device_id": row.get("device_id"),
         "actor_uid": _uid_of(db, "users", row["user_id"]) if row.get("user_id") else None,
         "txn_id": row.get("txn_id"),

@@ -266,8 +266,13 @@ async function ensureLeases(db) {
     try { held = leases.get(db, kind); } catch (_) { held = null; }
     const remaining = held ? (held.until_value - held.next_value + 1) : 0;
     if (held && remaining > low) continue;
+    // The floor this machine must be granted ABOVE. A school that has been
+    // running offline is already on receipt 1,204 while its fresh cloud
+    // counter is at 1, and a block starting at 1 is a block of numbers it
+    // issued last term — see leases.localHighWater.
+    const floor = leases.localHighWater(db, kind);
     const res = await httpJson(`${c.base}/api/v1/sync/lease`, {
-      method: 'POST', headers: { 'x-school-key': key }, body: { kind },
+      method: 'POST', headers: { 'x-school-key': key }, body: { kind, floor },
     });
     if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) {
       out[kind] = leases.grant(db, kind, {
