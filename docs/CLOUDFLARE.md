@@ -142,6 +142,34 @@ The first deploy builds the image, which takes a few minutes — it also builds
 the teachers' and parents' app out of `mobile/`, which is why `wrangler.jsonc`
 sits at the repository root.
 
+#### The deploy needs Docker, and says so late
+
+`wrangler deploy` builds the image with the **local Docker CLI** and pushes it
+to Cloudflare's registry. Without a Docker daemon it refuses to run at all —
+**including with `--dry-run`**, so there is no way to validate the config on a
+machine that cannot build the image:
+
+```
+✘ [ERROR] The Docker CLI is needed to build the configured image before
+  deploying (even in dry-run mode) but could not be launched.
+```
+
+That rules out the school's Windows PC, a plain laptop and every cloud shell.
+Three ways out, in the order worth trying:
+
+| | |
+|---|---|
+| **GitHub Actions** | `.github/workflows/deploy-cloud.yml` — Actions tab → *Deploy cloud (Cloudflare)* → Run workflow. The runner has Docker. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets and nothing installed anywhere. **This is the normal path.** |
+| **Docker Desktop locally** | Fine, and what to use when iterating on the Dockerfile itself, because the layer cache is local and the loop is seconds rather than minutes. |
+| **A prebuilt registry image** | Replace `images.base.dockerfile` in `wrangler.jsonc` with a registry reference. Only worth it if the image is already being built somewhere for another reason. |
+
+**The service's secrets do not go into GitHub.** `wrangler secret put` talks to
+the API and does not build an image, so it runs from any machine, Docker or
+not — and the dashboard works too. Keep `DATABASE_URL` and
+`LICENCE_SIGNING_KEY` on the Worker alone: a copy in GitHub Actions is a second
+place holding the school's database credential and the one key that can mint a
+licence for any school for ever, in a system that needs neither to deploy.
+
 ### 4.3 DNS
 
 Point a **wildcard** record at the Worker: `*.edusoft.gh`. Then uncomment the
