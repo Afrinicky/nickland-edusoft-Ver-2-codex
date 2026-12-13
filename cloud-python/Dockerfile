@@ -58,6 +58,47 @@ COPY cloud-python/scripts ./scripts
 COPY cloud-python/site ./site
 COPY cloud-python/console ./console
 
+# ── Which surfaces this image actually carries ─────────────────────────────
+#
+# `app` (the default) carries the school application and the API, and NOT the
+# public website or the Superadmin console. `all` carries everything.
+#
+# The default is the narrow one because the first deployment of this product is
+# a school whose teachers need to work online, and nothing else: a marketing
+# page and the console that can suspend a school, grant an exemption or read
+# the audit trail are surfaces that deployment has no use for, and an unused
+# surface on the public internet is only ever a liability.
+#
+# Nothing is lost by leaving them out:
+#
+#   enrolling a school   scripts/create_school.py does both halves of it and
+#                        prints the sync key; the console is a second way in,
+#                        not the only one
+#   the school's accounts come up from the desktop — `users` and `staff` are
+#                        synced tables and the desktop's bcrypt hashes verify
+#                        here as-is, so no account has to be made online
+#
+# app/site.py already treats a missing interface as a legitimate state rather
+# than an error: `available()` tests for its index.html, `/welcome` and
+# `/console` answer 404 with "is not part of this build", and the boot report
+# says "not in this build" in those words. This switch chooses between two
+# states the service already knows how to be in.
+#
+# Copied and then removed, rather than conditionally copied, because COPY
+# cannot be conditional. The cost is one layer; the alternative is two
+# Dockerfiles that drift.
+#
+#   docker build --build-arg SURFACES=all -f cloud-python/Dockerfile .
+#
+# Cloudflare builds this image from wrangler.jsonc, which passes no build
+# argument — so a Cloudflare deployment gets the default, which is the one it
+# wants. To put them back there, change the default below and deploy.
+ARG SURFACES=app
+RUN if [ "$SURFACES" = "app" ]; then rm -rf ./site ./console; \
+    elif [ "$SURFACES" != "all" ]; then \
+      echo "SURFACES must be 'app' or 'all', not '$SURFACES'" >&2; exit 1; \
+    fi
+
 # The platform's own tables, applied on first boot. Two files: the sync and
 # registry tables, and the subscription/billing tables beside them. A service
 # that shipped only the first would start, serve, and fail at the first
