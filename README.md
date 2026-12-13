@@ -131,6 +131,11 @@ browser — no laptop, no terminal, no checkout:
 platform up is done once; enrolling each school after that is two minutes in
 the Superadmin console.
 
+**The first school, online, start to finish** — one school whose desktop is
+already running and already holds the data, whose teachers need to work from
+their phones: **[`docs/GO_LIVE.md`](docs/GO_LIVE.md)**. The order to do things
+in, what each step should say back, and the one step that has a clock on it.
+
 ## Quick Start (Development)
 
 ```bash

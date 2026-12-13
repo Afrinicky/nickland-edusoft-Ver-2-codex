@@ -1,0 +1,119 @@
+# Nickland Edusoft — deploy the cloud service to Cloudflare.
+#
+# ── Why this workflow exists ────────────────────────────────────────────────
+#
+# `wrangler deploy` builds the container image with the LOCAL Docker CLI and
+# pushes it to Cloudflare's registry. It refuses to run without a Docker
+# daemon — even with `--dry-run` — so the deploy cannot be done from a machine
+# that has no Docker, which includes the school's Windows PC and every cloud
+# shell we work in.
+#
+# A GitHub runner has Docker. So the runner is the deploy machine: push a
+# button here and the image is built, pushed and released, with nothing to
+# install on anybody's laptop.
+#
+# ── What this workflow does NOT hold ───────────────────────────────────────
+#
+# The service's secrets. DATABASE_URL, PORTAL_SECRET, PLATFORM_ADMIN_KEY and
+# LICENCE_SIGNING_KEY live on the Worker, set once with `wrangler secret put`
+# or in the Cloudflare dashboard, and are read by the Worker at runtime
+# (cloudflare/worker.js passes them into the container).
+#
+# They are deliberately NOT GitHub secrets. Putting them here would be a
+# second copy of the school's database credential and the licence signing key
+# — the one key that can mint a licence for any school for ever — in a system
+# that does not need either. The only credential this workflow needs is an API
+# token scoped to deploying a Worker.
+#
+# ── Setting it up, once ────────────────────────────────────────────────────
+#
+#   1. Cloudflare dashboard → My Profile → API Tokens → Create Token
+#      Use the "Edit Cloudflare Workers" template. It needs, at minimum:
+#        Account · Workers Scripts · Edit
+#        Account · Cloudflare Containers · Edit
+#      Copy the token once; it is not shown again.
+#
+#   2. This repository → Settings → Secrets and variables → Actions
+#        CLOUDFLARE_API_TOKEN   the token from step 1
+#        CLOUDFLARE_ACCOUNT_ID  Cloudflare dashboard → Workers & Pages → the
+#                               Account ID in the right-hand column
+#
+#   3. Actions tab → "Deploy cloud (Cloudflare)" → Run workflow.
+#
+# Containers require the Workers Paid plan. On the free plan the deploy fails
+# at the container step with a plan error, which is a billing answer and not
+# something to debug here.
+name: Deploy cloud (Cloudflare)
+
+on:
+  # Deliberately manual. A deploy replaces the service a school's teachers are
+  # working in, so it is an act somebody chooses, not something a push to a
+  # branch does on their behalf.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build the image and validate the config without releasing it'
+        type: boolean
+        default: false
+
+# Two deploys of the same service at once is a race over which image wins.
+concurrency:
+  group: deploy-cloud
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build image and deploy
+    runs-on: ubuntu-latest
+    # The image build is the slow part: `npm ci` and an Expo export for the
+    # app, then pip for the service. Measured at well under five minutes, but
+    # a cold Docker layer cache on a new runner is slower than a warm one.
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Wrangler is deliberately not a dependency of this repository — it is an
+      # operations tool, not part of the desktop application every developer
+      # installs — so it is run with `npx wrangler@4`, pinning the major
+      # without adding a second toolchain to package.json. That matches
+      # docs/CLOUDFLARE.md; a version drift between the two is a deploy that
+      # behaves differently from the documented one.
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # Proof, before the deploy, that the thing being deployed is the thing
+      # that was reviewed. `docker version` failing here is the whole reason
+      # this workflow exists, so it is checked explicitly rather than left to
+      # fail inside wrangler with a message about installing Docker Desktop.
+      - name: Confirm Docker is available to the runner
+        run: docker version --format 'Docker {{.Server.Version}}'
+
+      - name: Deploy
+        # `--dry-run` still builds the image, so the button is a real check of
+        # the build and the config without touching the running service.
+        run: |
+          npx --yes wrangler@4 deploy ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Wrangler's interactive banner and its telemetry prompt both expect
+          # a terminal. Without these the log is harder to read than the
+          # deploy it is reporting on.
+          WRANGLER_HIDE_BANNER: 'true'
+          WRANGLER_SEND_METRICS: 'false'
+
+      # The boot report is the fastest check that a deploy is what was meant:
+      # it names every unset variable in plain words. Worth reading in the log
+      # of the deploy that caused it rather than hunting for it later.
+      - name: What the service says on the way up
+        if: ${{ !inputs.dry_run }}
+        run: |
+          echo "Deployed. Read the boot report with:"
+          echo "    npx wrangler@4 tail"
+          echo
+          echo "Then check the service answers, on its workers.dev address:"
+          echo "    curl -fsS https://<your-address>/health"

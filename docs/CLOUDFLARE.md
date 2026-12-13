@@ -108,10 +108,14 @@ Then the secrets. The service refuses to boot without the first two, by design:
 ```sh
 npx wrangler@4 secret put DATABASE_URL          # the pooled Neon string
 npx wrangler@4 secret put PORTAL_SECRET         # openssl rand -hex 32
-npx wrangler@4 secret put PLATFORM_ADMIN_KEY    # 24+ chars; the only key that can enrol a school
 npx wrangler@4 secret put LICENCE_SIGNING_KEY   # see below
-npx wrangler@4 secret put BILLING_CRON_SECRET   # openssl rand -hex 24
+npx wrangler@4 secret put PLATFORM_ADMIN_KEY    # optional — see "What the image carries"
+npx wrangler@4 secret put BILLING_CRON_SECRET   # optional — openssl rand -hex 24; only the two crons use it
 ```
+
+The first three are required: the service refuses to boot without
+`DATABASE_URL` or `LICENCE_SIGNING_KEY`, and `PORTAL_SECRET` is what signs
+staff sessions — **changing it later signs everyone out.**
 
 `LICENCE_SIGNING_KEY` signs the offline licences. Generate it with:
 
@@ -119,18 +123,62 @@ npx wrangler@4 secret put BILLING_CRON_SECRET   # openssl rand -hex 24
 python3 -c "import sys;sys.path.insert(0,'cloud-python');from app.billing.licence import generate_key;print(generate_key())"
 ```
 
-Leave it unset and the service generates one and keeps it in the database —
-which works, and means anyone with the database could sign licences.
-**Changing it later invalidates every licence already issued**, so set it now
-and keep it.
+**The service refuses to start without it.** It used to fall back to
+generating one and keeping it in `platform_settings`; that is gone, because a
+private key in a row of the application's own database is a private key in
+every backup and every read replica. `app/billing/licence.py` raises
+`KeyMissing` at boot instead, and the message names this command.
+
+Keep it out of the repository, out of the database and out of your shell
+history. Anybody holding it can mint a licence granting any school permanent
+full access on any machine for ever. **Changing it later invalidates every
+licence already issued**, so set it now and keep it.
+
+For local development or tests only, `ALLOW_UNMANAGED_LICENCE_KEY=1` starts the
+service without one — and every installed desktop then runs unlicensed, which
+the boot report says in those words.
 
 Then the non-secret settings, in the Cloudflare dashboard or as `vars`:
 
 | | |
 |---|---|
-| `PORTAL_BASE_DOMAIN` | `edusoft.gh` — gives every school `<id>.edusoft.gh`. **Set this before the first school**, not after: without it a school has no address of its own. |
-| `PUBLIC_SITE_DOMAIN` | the website's domain, if it has one |
-| `CONSOLE_DOMAIN` | the Superadmin console's domain, if it has one |
+| `PORTAL_BASE_DOMAIN` | `edusoft.gh` — gives every school `<id>.edusoft.gh`. Without it a school has no address of its own and everybody gets the school picker, which is a real state for a one-school deployment and not an error. Safe to set later: a school's id is a slug of its own name, so nothing needs rebuilding when it gains an address. |
+| `PUBLIC_SITE_DOMAIN` | the website's domain, if it has one — and only if the image carries the website; see below |
+| `CONSOLE_DOMAIN` | the Superadmin console's domain, likewise |
+
+#### What the image carries, and what it leaves out
+
+The default image carries **the school application and the API, and not the
+public website or the Superadmin console** (`SURFACES=app` in
+`cloud-python/Dockerfile`). `/welcome` and `/console` answer 404 with *"is not
+part of this build"*, and the boot report says `not in this build`.
+
+That is the right default for a school whose teachers need to work online and
+nothing else. The console can suspend a school, grant an exemption and read the
+audit trail; a deployment with no use for it should not be publishing it.
+
+Nothing is lost by leaving them out:
+
+* **Enrolling a school** is `scripts/create_school.py`, which does both halves
+  — the row in `schools` and the school's own Postgres schema — and prints the
+  sync key once. The console is a second way in, not the only one.
+* **The school's accounts come up from the desktop.** `users` and `staff` are
+  synced tables and the desktop's bcrypt hashes verify here as-is, so staff
+  sign in online with the credentials they already have and no account has to
+  be created online at all.
+
+Consequences worth knowing before choosing this:
+
+* `PLATFORM_ADMIN_KEY` becomes optional. Left unset, the `/api/v1/platform/*`
+  routes answer 404 — a smaller surface again. Set it only if you want to
+  enrol or rotate keys over HTTP rather than from the command line.
+* A **lost sync key** is then reissued from the command line rather than
+  through the console. It is never recovered either way: it is stored only as
+  a hash.
+
+To carry everything instead, build with `--build-arg SURFACES=all`, or change
+the default in the Dockerfile — Cloudflare passes no build argument, so a
+Cloudflare deploy always gets the default.
 
 Deploy:
 
@@ -141,6 +189,34 @@ npx wrangler@4 deploy
 The first deploy builds the image, which takes a few minutes — it also builds
 the teachers' and parents' app out of `mobile/`, which is why `wrangler.jsonc`
 sits at the repository root.
+
+#### The deploy needs Docker, and says so late
+
+`wrangler deploy` builds the image with the **local Docker CLI** and pushes it
+to Cloudflare's registry. Without a Docker daemon it refuses to run at all —
+**including with `--dry-run`**, so there is no way to validate the config on a
+machine that cannot build the image:
+
+```
+✘ [ERROR] The Docker CLI is needed to build the configured image before
+  deploying (even in dry-run mode) but could not be launched.
+```
+
+That rules out the school's Windows PC, a plain laptop and every cloud shell.
+Three ways out, in the order worth trying:
+
+| | |
+|---|---|
+| **GitHub Actions** | `.github/workflows/deploy-cloud.yml` — Actions tab → *Deploy cloud (Cloudflare)* → Run workflow. The runner has Docker. Needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as repository secrets and nothing installed anywhere. **This is the normal path.** |
+| **Docker Desktop locally** | Fine, and what to use when iterating on the Dockerfile itself, because the layer cache is local and the loop is seconds rather than minutes. |
+| **A prebuilt registry image** | Replace `images.base.dockerfile` in `wrangler.jsonc` with a registry reference. Only worth it if the image is already being built somewhere for another reason. |
+
+**The service's secrets do not go into GitHub.** `wrangler secret put` talks to
+the API and does not build an image, so it runs from any machine, Docker or
+not — and the dashboard works too. Keep `DATABASE_URL` and
+`LICENCE_SIGNING_KEY` on the Worker alone: a copy in GitHub Actions is a second
+place holding the school's database credential and the one key that can mint a
+licence for any school for ever, in a system that needs neither to deploy.
 
 ### 4.3 DNS
 
