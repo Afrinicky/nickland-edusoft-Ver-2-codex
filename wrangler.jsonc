@@ -11,11 +11,13 @@
   //   secrets:  npx wrangler secret put DATABASE_URL     (and the rest — see
   //             docs/CLOUDFLARE.md; the service refuses to boot without them)
   //
-  // The build context is the REPOSITORY ROOT, which is why this file is here
-  // and not in cloud-python/: the image also builds the teachers' and parents'
-  // app out of mobile/, so one address is the whole product rather than an API
-  // endpoint. A wrangler config inside cloud-python/ would leave mobile/
-  // outside the context and the build would fail on its first COPY.
+  // The build context is the REPOSITORY ROOT, set explicitly in `build_context`
+  // below. It does NOT follow from this file being here: wrangler defaults the
+  // context to the Dockerfile's own directory, whatever the config's location,
+  // and this comment used to claim otherwise — which cost a failed deploy. The
+  // image also builds the teachers' and parents' app out of mobile/, so one
+  // address is the whole product rather than an API endpoint, and a context of
+  // cloud-python/ leaves mobile/ and scripts/ outside it.
   //
   // ── One container, not one per school ──────────────────────────────────
   //
@@ -48,7 +50,18 @@
       "scheduling_policy": "durable_object",
       "images": {
         "base": {
-          "dockerfile": "./cloud-python/Dockerfile"
+          "dockerfile": "./cloud-python/Dockerfile",
+          // The repository root, and it has to be said rather than assumed.
+          // Wrangler's own schema: "Build context, relative to the Wrangler
+          // configuration file. Defaults to THE DOCKERFILE'S DIRECTORY." So
+          // leaving this out gave the build a context of cloud-python/, and
+          // the Dockerfile's first COPY out of mobile/ had nothing to copy:
+          //
+          //   failed to compute cache key: "/scripts/build-web.mjs": not found
+          //
+          // Putting this file at the root is what lets the context BE the
+          // root. It is not what makes it so.
+          "build_context": "."
         }
       },
       "observability": { "logs": { "enabled": true } }
