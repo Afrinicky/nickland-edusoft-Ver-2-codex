@@ -119,7 +119,11 @@ export default function Cloud() {
 
       <div className="card">
         <h3 className="card-title">This computer</h3>
-        {st?.licence?.school_id || st?.school_id ? (
+        {/* Activated, not merely configured. Keyed on the School ID, this hid
+            the form from every existing school the moment its Connection card
+            was filled in — so the one installation that most needed to
+            activate before going read-only had no way to. */}
+        {st?.licence?.activated ? (
           <div className="text-sm" style={{ lineHeight: 1.8 }}>
             <div>School: <strong>{st.school_id || st.licence.school_id}</strong></div>
             <div>Connected: <strong>{st?.last_journal_at ? fmtDate(st.last_journal_at) : 'not yet'}</strong></div>

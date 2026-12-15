@@ -55,6 +55,10 @@ function startScheduler(db) {
 function licenceState(db) {
   const state = licenceLib.state(db);
   return {
+    // Whether THIS computer holds a licence lease of its own. Not the same as
+    // having a School ID: an existing school fills that in on the Connection
+    // card to sync, long before this machine is activated.
+    activated: !!getSetting(db, licenceLib.SETTINGS.token, ''),
     access: state.access,
     reason: state.reason,
     verified: state.verified,
