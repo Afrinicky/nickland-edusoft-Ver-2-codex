@@ -45,10 +45,15 @@ const PORT = 8080;
 const IDLE_MINUTES = 10;
 
 // How long to wait for uvicorn to bind and answer /health on a cold start.
-// 100 attempts at 200ms is twenty seconds — generous against a 1-3 second
-// cold start, because the alternative to waiting is a 502 on somebody's
-// first request of the morning.
-const READY_ATTEMPTS = 100;
+//
+// Ninety seconds, not twenty. A warm cold start is 1-3 seconds, but the
+// service does its first database work — checking the platform tables, and on
+// the very first boot creating them — BEFORE uvicorn binds the port
+// (boot_report in cloud-python/app/main.py). Against a Neon compute that is
+// itself waking up, and on the first boot of a new deployment, twenty seconds
+// was not enough: every request answered 503 while the container was still
+// on its way up, and each one gave up before it got there.
+const READY_ATTEMPTS = 450;
 const READY_INTERVAL_MS = 200;
 
 export class EdusoftCloud extends DurableObject {
@@ -56,6 +61,13 @@ export class EdusoftCloud extends DurableObject {
     super(ctx, env);
     this.container = ctx.container;
     this.ready = null;
+    // Why the container last stopped, as the runtime reported it. Without
+    // this a container that crashes on boot — a missing or malformed secret,
+    // say — looks exactly like one that has not been started at all, and the
+    // only way to tell them apart is a dashboard the person may not have open.
+    this.lastExit = null;
+    this.healthy = false;
+    this.exited = false;
   }
 
   async fetch(request) {
@@ -65,7 +77,10 @@ export class EdusoftCloud extends DurableObject {
       // Say which half failed. "502" on its own has had people restarting
       // databases that were fine.
       return new Response(
-        `The Edusoft service did not start: ${e && e.message ? e.message : e}`,
+        `The Edusoft service did not start: ${e && e.message ? e.message : e}`
+          + (this.lastExit ? `\nThe container last stopped: ${this.lastExit}` : '')
+          + '\nThe service\'s own reason is in its log: npx wrangler@4 tail, '
+          + 'or the Worker\'s Observability tab.',
         { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' } });
     }
     return this.container.getTcpPort(PORT).fetch(request);
@@ -78,13 +93,19 @@ export class EdusoftCloud extends DurableObject {
    *  start being attempted once per request.
    */
   ensureRunning() {
-    if (this.container.running) return Promise.resolve();
+    // Running is not the same as answering: a container started by an earlier
+    // request may still be on its way up. Only skip the wait once it has
+    // answered /health since it was started.
+    if (this.container.running && this.healthy) return Promise.resolve();
     if (this.ready) return this.ready;
     this.ready = this.start().finally(() => { this.ready = null; });
     return this.ready;
   }
 
   async start() {
+    if (this.container.running) return this.waitForHealth();
+    this.healthy = false;
+    this.exited = false;
     this.container.start({
       image: this.container.images.base,
       // 1 GiB and a quarter of a vCPU. `lite` (256 MiB) does not hold a Python
@@ -120,8 +141,19 @@ export class EdusoftCloud extends DurableObject {
       },
     });
 
-    this.container.setInactivityTimeout(IDLE_MINUTES * 60 * 1000);
+    // monitor() settles when the container stops: it resolves on a clean
+    // exit and rejects with the runtime's reason otherwise. Keep that reason,
+    // so the next 503 can say it rather than "has not been started".
+    this.container.monitor()
+      .then(() => { this.lastExit = 'it exited'; })
+      .catch(err => { this.lastExit = (err && err.message) || String(err); })
+      .finally(() => { this.healthy = false; this.exited = true; });
 
+    this.container.setInactivityTimeout(IDLE_MINUTES * 60 * 1000);
+    return this.waitForHealth();
+  }
+
+  async waitForHealth() {
     // Wait for the service's own health route rather than for the port to
     // accept a connection. uvicorn binds before the application has built its
     // routes and read its configuration, so a port that is open is not yet a
@@ -129,16 +161,20 @@ export class EdusoftCloud extends DurableObject {
     const port = this.container.getTcpPort(PORT);
     let last = null;
     for (let i = 0; i < READY_ATTEMPTS; i++) {
+      // A container that has already stopped will not start answering, so
+      // say why now rather than after the full wait.
+      if (this.exited) throw new Error(`it stopped while starting: ${this.lastExit}`);
       try {
         const res = await port.fetch('http://container/health');
-        if (res.ok) return;
+        if (res.ok) { this.healthy = true; return; }
         last = `health answered ${res.status}`;
       } catch (e) {
         last = (e && e.message) || String(e);
       }
       await new Promise(r => setTimeout(r, READY_INTERVAL_MS));
     }
-    throw new Error(last || 'it never answered /health');
+    throw new Error(`it did not answer /health within ${READY_ATTEMPTS * READY_INTERVAL_MS / 1000}s`
+      + (last ? ` (last: ${last})` : ''));
   }
 }
 
