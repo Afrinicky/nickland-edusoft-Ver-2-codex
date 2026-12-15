@@ -75,7 +75,54 @@ async function refresh(db, { force = false } = {}) {
     licence.recordFailure(db, stored.error);
     return { ok: false, error: stored.error, state: licence.state(db) };
   }
+  try { rememberIdentities(db, res.json.identities); } catch (_) { /* next check */ }
   return { ok: true, state: licence.state(db) };
+}
+
+// ── The emails accounts sign in with online ─────────────────────────────────
+// Kept so this computer accepts the same email the online system does. When
+// the cloud has folded the administrator's account into another one, the
+// local copy is folded the same way, so one person has one account here too.
+function rememberIdentities(db, identities) {
+  if (!Array.isArray(identities)) return;
+  const clean = identities
+    .filter(i => i && i.email && i.username)
+    .map(i => ({ email: String(i.email).trim().toLowerCase(), username: String(i.username), role: String(i.role || '') }));
+  setSetting(db, 'cloud_identities', JSON.stringify(clean), 'cloud');
+
+  const adminUid = getSetting(db, 'cloud_administrator_uid', '');
+  if (!adminUid) return;
+  const current = db.prepare('SELECT id, username FROM users WHERE record_uid = ?').get(adminUid);
+  const admin = clean.find(i => i.role === 'school_admin') || null;
+  if (!admin) return;
+  const named = db.prepare('SELECT id, record_uid FROM users WHERE lower(username) = lower(?)').get(admin.username);
+  if (!named || !named.record_uid) return;
+  if (current && current.id !== named.id) mergeLocalAccounts(db, current.id, named.id);
+  if (!current || current.id !== named.id) setSetting(db, 'cloud_administrator_uid', named.record_uid, 'cloud');
+}
+
+// The local half of the cloud's merge (cloud-python/app/identity.py). The
+// cloud does the same to its own copy and tells every computer, so nothing
+// this writes is sent back up.
+function mergeLocalAccounts(db, fromId, intoId) {
+  const mark = (db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM sync_journal').get() || {}).m || 0;
+  db.transaction(() => {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    for (const { name } of tables) {
+      const fks = db.prepare(`SELECT "from" AS col FROM pragma_foreign_key_list('${name.replace(/'/g, "''")}') WHERE "table" = 'users'`).all();
+      for (const { col } of fks) {
+        try {
+          db.prepare(`UPDATE "${name}" SET "${col}" = ? WHERE "${col}" = ?`).run(intoId, fromId);
+        } catch (e) {
+          if (!/UNIQUE/i.test(String(e && e.message))) throw e;
+          // The surviving account already has its own row here. Its own stands.
+          db.prepare(`DELETE FROM "${name}" WHERE "${col}" = ?`).run(fromId);
+        }
+      }
+    }
+    db.prepare('DELETE FROM users WHERE id = ?').run(fromId);
+    db.prepare("UPDATE sync_journal SET pushed_at = datetime('now') WHERE seq > ? AND pushed_at IS NULL").run(mark);
+  })();
 }
 
 // A fresh install has no key to verify with until it has been told which cloud
@@ -282,6 +329,15 @@ async function activate(db, { email, password, schoolId, label } = {}) {
   // seconds ago. The password is the one they typed, so the local hash is
   // derived from it and they can sign in offline from here on.
   try { materialiseAdministrator(db, body, password); } catch (_) { /* below */ }
+  // The email just typed signs in here as well, from the first launch.
+  try {
+    const typed = String(email || '').trim().toLowerCase();
+    const uname = body.user && body.user.username;
+    if (typed && uname) {
+      rememberIdentities(db, Array.isArray(body.identities) ? body.identities
+        : [{ email: typed, username: uname, role: 'school_admin' }]);
+    }
+  } catch (_) { /* the licence check fills it in */ }
 
   // Said last, and only on success: an installation that is attached to a
   // school is set up, and must stop being offered the first-run screen.
@@ -297,6 +353,7 @@ async function activate(db, { email, password, schoolId, label } = {}) {
 }
 
 module.exports = {
+  rememberIdentities,
   // The local half of activate(), for test/provisioning.js. The network half
   // needs a live cloud; what it WRITES is what matters and is pinned there.
   __materialiseAdministratorForTest: materialiseAdministrator, refresh, fetchPublicKey, ensure, endpoint, activate };

@@ -415,3 +415,84 @@ def trial_summary(repo, subscription):
     return {"ends_at": ends, "days_left": left,
             "text": "Your trial ends today." if left == 0
                     else f"Your trial ends in {left} day{'' if left == 1 else 's'}."}
+
+
+# ── One person, one account ─────────────────────────────────────────────────
+def merge_accounts(store, school_id, from_username, into_username):
+    """Fold one of a school's accounts into another, for one person who ended
+    up with two (the account the school was registered with, and the one its
+    desktop already had).
+
+    The surviving account keeps its username and takes the more recently
+    changed password of the two. Everything that pointed at the other account
+    points at it instead, the other account is removed — on every computer, by
+    the sync — and the sign-in email moves across with it.
+    """
+    from psycopg import errors as pg_errors
+    from .school import sync as school_sync
+
+    source = str(from_username or "").strip()
+    target = str(into_username or "").strip()
+    if not source or not target or source.lower() == target.lower():
+        return {"ok": False, "error": "Name two different accounts."}
+    db = sdb.SchoolDb(school_id)
+    if not db.exists():
+        return {"ok": False, "error": "No such school."}
+
+    with db.tx() as tx:
+        find = ("SELECT id, username, record_uid, password_hash, must_change_password"
+                "  FROM users WHERE lower(username) = lower(%s)")
+        old, keep = tx.one(find, (source,)), tx.one(find, (target,))
+        if not old:
+            return {"ok": False, "error": f'There is no account "{source}" online.'}
+        if not keep:
+            return {"ok": False, "error": f'There is no account "{target}" online yet. '
+                                          "Press Send now on the school's computer first."}
+        # Attributed to the account that stays, so every computer accepts it.
+        tx.run("SELECT set_config('edusoft.user_id', %s, true),"
+               "       set_config('edusoft.source', 'admin', true)", (str(keep["id"]),))
+
+        took_password = False
+        old_at = school_sync.credentials_changed_at(tx, old["record_uid"])
+        keep_at = school_sync.credentials_changed_at(tx, keep["record_uid"])
+        if old_at and (not keep_at or str(old_at) > str(keep_at)):
+            tx.run("UPDATE users SET password_hash = %s, must_change_password = %s WHERE id = %s",
+                   (old["password_hash"], old["must_change_password"], keep["id"]))
+            took_password = True
+
+        refs = tx.all("""
+            SELECT cl.relname AS tbl, att.attname AS col
+              FROM pg_constraint c
+              JOIN pg_class cl ON cl.oid = c.conrelid
+              JOIN pg_namespace n ON n.oid = cl.relnamespace
+              JOIN pg_attribute att ON att.attrelid = c.conrelid AND att.attnum = ANY (c.conkey)
+             WHERE c.contype = 'f' AND c.confrelid = 'users'::regclass
+               AND n.nspname = current_schema()
+        """)
+        moved = 0
+        for ref in refs:
+            table, column = sdb.SchoolDb.ident(ref["tbl"]), sdb.SchoolDb.ident(ref["col"])
+            try:
+                with tx.conn.transaction():
+                    with tx.conn.cursor() as cur:
+                        cur.execute(f"UPDATE {table} SET {column} = %s WHERE {column} = %s",
+                                    (keep["id"], old["id"]))
+                        moved += cur.rowcount
+            except pg_errors.UniqueViolation:
+                # The surviving account already has its own row here — its own
+                # permission for a module, say. Its own stands.
+                tx.run(f"DELETE FROM {table} WHERE {column} = %s", (old["id"],))
+        tx.run("UPDATE api_tokens SET revoked = 1 WHERE subject_type = 'user' AND subject_id = %s",
+               (old["id"],))
+        tx.run("DELETE FROM users WHERE id = %s", (old["id"],))
+
+    repo = repo_for(store)
+    emails = []
+    for row in repo.find("platform_identities", {"school_id": school_id}, order_by="id") or []:
+        if str(row.get("username") or "").lower() == old["username"].lower():
+            repo.update("platform_identities", row["id"], {"username": keep["username"]})
+            emails.append(row.get("email"))
+    platform_api.audit(store, "accounts_merged", actor="operator", school_id=school_id,
+                       detail=f'"{old["username"]}" merged into "{keep["username"]}".')
+    return {"ok": True, "kept": keep["username"], "removed": old["username"],
+            "emails": emails, "password_from_removed": took_password, "references_moved": moved}

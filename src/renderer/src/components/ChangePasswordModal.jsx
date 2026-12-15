@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import Modal from './Modal.jsx';
 import { useStore } from '../store/index.js';
 
-const MIN_PASSWORD = 6;
+const MIN_PASSWORD = 8;
 
 export default function ChangePasswordModal({ onClose }) {
   const showToast = useStore(s => s.showToast);

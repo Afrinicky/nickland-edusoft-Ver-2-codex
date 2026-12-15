@@ -52,7 +52,7 @@ export default function Account() {
     if (!pw.current) { setPwError('Enter your current password.'); return; }
     // The online school asks for eight, and says so here rather than after
     // the request has gone.
-    const min = mode === 'online' ? 8 : 6;
+    const min = 8;
     if (pw.next.length < min) { setPwError(`New password must be at least ${min} characters.`); return; }
     if (pw.next !== pw.confirm) { setPwError('The two new passwords do not match.'); return; }
     setPwBusy(true);
@@ -211,7 +211,7 @@ export default function Account() {
         <Field label="Current password" value={pw.current} onChangeText={v => setP('current', v)}
           secureTextEntry icon="lock" placeholder="The one you signed in with" />
         <Field label="New password" value={pw.next} onChangeText={v => setP('next', v)}
-          secureTextEntry icon="lock" placeholder={`At least ${mode === 'online' ? 8 : 6} characters`} />
+          secureTextEntry icon="lock" placeholder="At least 8 characters" />
         <Field label="Confirm new password" value={pw.confirm} onChangeText={v => setP('confirm', v)}
           secureTextEntry icon="lock" placeholder="Type it again" />
         <Flash error={pwError} success={pwDone} onClear={() => setPwDone(null)} style={{ marginBottom: 0 }} />

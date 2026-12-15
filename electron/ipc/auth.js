@@ -106,6 +106,33 @@ function resetLoginThrottle() { loginFailures.clear(); }
 // What it does not do is decide who this process thinks is signed in. That is
 // the caller's business, and the two callers answer it differently — see
 // auth:login below and electron/server/desk_api.js.
+/**
+ * The username an identifier signs in as: a username, the email on the
+ * person's staff record, or the email the school's administrator signs in
+ * with online (kept by the licence check). An email that belongs to more than
+ * one account names none of them.
+ */
+function accountFor(db, identifier) {
+  const id = String(identifier || '').trim();
+  if (!id.includes('@')) return id;
+  const email = id.toLowerCase();
+  try {
+    const rows = db.prepare(`
+      SELECT u.username FROM users u JOIN staff s ON s.id = u.staff_id
+       WHERE lower(trim(s.email)) = ? AND u.is_active = 1
+    `).all(email);
+    if (rows.length === 1) return rows[0].username;
+    if (rows.length > 1) return id;
+  } catch (_) { /* no staff table yet */ }
+  try {
+    const identities = JSON.parse(getSetting(db, 'cloud_identities', '[]') || '[]');
+    const hit = (Array.isArray(identities) ? identities : [])
+      .find(i => i && String(i.email || '').trim().toLowerCase() === email && i.username);
+    if (hit) return String(hit.username);
+  } catch (_) { /* unreadable: treated as no match */ }
+  return id;
+}
+
 function authenticate(db, { username, password, source }) {
   // Office machines are shared. Without a throttle, anyone left alone with a
   // logged-out app could guess another member of staff's password at full
@@ -120,8 +147,9 @@ function authenticate(db, { username, password, source }) {
     SELECT u.*, d.name AS designation_name
     FROM users u
     LEFT JOIN designations d ON d.id = u.designation_id
-    WHERE u.username = ? AND u.is_active = 1
-  `).get(username);
+    WHERE lower(u.username) = lower(?) AND u.is_active = 1
+    ORDER BY (u.username = ?) DESC LIMIT 1
+  `).get(accountFor(db, uname), accountFor(db, uname));
 
   if (!user) { recordLoginFailure(db, uname, 'unknown_user', source); return { ok: false, error: 'Invalid username or password.' }; }
   if (!user.password_hash) return { ok: false, error: 'Account not set up. Contact administrator.' };
@@ -208,8 +236,8 @@ module.exports = function registerAuthHandlers(ipcMain, db) {
       return { ok: false, error: 'Setup has already been completed. Sign in, then use Settings → Users & Access to add accounts.' };
     }
     if (!username || !String(username).trim()) return { ok: false, error: 'Username is required.' };
-    if (!password || String(password).length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
+    if (!password || String(password).length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters.' };
     }
 
     const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
@@ -279,8 +307,8 @@ module.exports = function registerAuthHandlers(ipcMain, db) {
     }
 
     if (!username || !String(username).trim()) return { ok: false, error: 'Username is required.' };
-    if (!password || String(password).length < 6) {
-      return { ok: false, error: 'Password must be at least 6 characters.' };
+    if (!password || String(password).length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters.' };
     }
     const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
     if (existing) return { ok: false, error: 'Username already taken.' };
@@ -301,8 +329,8 @@ module.exports = function registerAuthHandlers(ipcMain, db) {
     }
 
     if (newPassword) {
-      if (String(newPassword).length < 6) {
-        return { ok: false, error: 'Password must be at least 6 characters.' };
+      if (String(newPassword).length < 8) {
+        return { ok: false, error: 'Password must be at least 8 characters.' };
       }
       const hash = hashing.hashPassword(newPassword);
       db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hash, id);
@@ -332,8 +360,8 @@ module.exports = function registerAuthHandlers(ipcMain, db) {
     if (!allowed) {
       return { ok: false, error: 'Only the Super Admin or the Proprietor can reset passwords.' };
     }
-    if (!newPassword || newPassword.length < 6) {
-      return { ok: false, error: 'New password must be at least 6 characters.' };
+    if (!newPassword || newPassword.length < 8) {
+      return { ok: false, error: 'New password must be at least 8 characters.' };
     }
     const target = db.prepare('SELECT id, username FROM users WHERE id = ?').get(targetUserId);
     if (!target) return { ok: false, error: 'User not found.' };
@@ -692,4 +720,5 @@ function resolveEffectivePermissions(db, userId) {
 // Export the resolver for use in security middleware
 module.exports.resolveEffectivePermissions = resolveEffectivePermissions;
 module.exports.authenticate = authenticate;
+module.exports.accountFor = accountFor;
 module.exports.resetLoginThrottle = resetLoginThrottle;

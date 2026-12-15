@@ -143,6 +143,23 @@ def decide(local, base, incoming):
     return "conflict"
 
 
+# Sign-in details. A person's password is the same everywhere they sign in, so
+# when two places changed it, the later change is the password — whichever
+# side holds it. Every other column of `users` keeps the table's authority.
+CREDENTIAL_FIELDS = frozenset({"password_hash", "must_change_password"})
+
+
+def credentials_changed_at(tx, record_uid):
+    """When this account's password last changed here, from the journal."""
+    row = tx.one("""
+        SELECT max(happened_at) AS at FROM sync_journal
+         WHERE table_name = 'users' AND record_uid = %s AND op IN ('insert', 'update')
+           AND (after_json::jsonb ->> 'password_hash')
+               IS DISTINCT FROM (before_json::jsonb ->> 'password_hash')
+    """, (record_uid,))
+    return (row or {}).get("at")
+
+
 def refuse_by_permission(tx, entry, actor_id):
     """May the person this entry names do this, here?
 
@@ -367,6 +384,8 @@ def _update(tx, entry, incoming, existing, verdict, incoming_wins, actor):
         if found is not None:
             base_refs[column] = found
 
+    accounts = table == "users"
+    newer = None
     sets, conflicts = {}, []
     for column, value in incoming.items():
         if column in base_refs:
@@ -377,6 +396,10 @@ def _update(tx, entry, incoming, existing, verdict, incoming_wins, actor):
             base = before[column]
         else:
             base = _MISSING
+        # An account column the sender did not change is not a clash: a
+        # sign-in elsewhere must never put back a password changed here.
+        if accounts and base is not _MISSING and same_value(base, value):
+            continue
         outcome = decide(existing.get(column), base, value)
         if outcome == "noop":
             continue
@@ -384,14 +407,21 @@ def _update(tx, entry, incoming, existing, verdict, incoming_wins, actor):
             sets[column] = value
             continue
         conflicts.append(column)
-        if incoming_wins:
+        wins = incoming_wins
+        if accounts and column in CREDENTIAL_FIELDS:
+            if newer is None:
+                local_at = credentials_changed_at(tx, entry["record_uid"])
+                theirs = str(entry.get("happened_at") or "")
+                newer = bool(theirs) and (not local_at or theirs > str(local_at))
+            wins = newer
+        if wins:
             sets[column] = value
         _record_conflict(tx, {
             "change_type": f"sync:{entry.get('op')}", "change_uuid": entry.get("entry_uid"),
             "entity_type": table, "field": column,
             "base_value": None if base is _MISSING else base,
-            "cloud_value": existing.get(column) if incoming_wins else value,
-            "local_value": value if incoming_wins else existing.get(column),
+            "cloud_value": existing.get(column) if wins else value,
+            "local_value": value if wins else existing.get(column),
             "student_id": existing.get("student_id"),
             "subject_id": existing.get("subject_id"),
             "term_id": existing.get("term_id"),

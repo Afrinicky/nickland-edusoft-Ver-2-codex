@@ -253,7 +253,7 @@ function AdminResetModal({ user, onClose, onDone }) {
 
   async function save() {
     setError('');
-    if (pw.next.length < 6) return setError('Password must be at least 6 characters.');
+    if (pw.next.length < 8) return setError('Password must be at least 8 characters.');
     if (pw.next !== pw.confirm) return setError('The two passwords do not match.');
     setBusy(true);
     const res = await window.api.auth.resetPassword({ targetUserId: user.id, newPassword: pw.next });
@@ -278,7 +278,7 @@ function AdminResetModal({ user, onClose, onDone }) {
         <label>New password</label>
         <input type="password" value={pw.next} autoFocus
           onChange={e => setPw(p => ({ ...p, next: e.target.value }))}
-          placeholder="At least 6 characters" />
+          placeholder="At least 8 characters" />
       </div>
       <div className="form-group">
         <label>Confirm password</label>
@@ -313,14 +313,14 @@ function UserFormModal({ user, designations, staffList, onClose, onSaved }) {
     if (isNew) {
       if (!form.username.trim()) return showToast('Username required', 'warning');
       if (!form.password) return showToast('Password required', 'warning');
-      if (form.password.length < 6) return showToast('Password must be at least 6 characters', 'warning');
+      if (form.password.length < 8) return showToast('Password must be at least 8 characters', 'warning');
       if (form.password !== form.confirm_password) return showToast('Passwords do not match', 'warning');
     } else {
       if (form.password && form.password !== form.confirm_password) {
         return showToast('Passwords do not match', 'warning');
       }
-      if (form.password && form.password.length < 6) {
-        return showToast('Password must be at least 6 characters', 'warning');
+      if (form.password && form.password.length < 8) {
+        return showToast('Password must be at least 8 characters', 'warning');
       }
     }
 
@@ -422,7 +422,7 @@ function UserFormModal({ user, designations, staffList, onClose, onSaved }) {
               <label>{isNew ? 'Password' : 'New Password'} {isNew && <span className="text-danger">*</span>}</label>
               <input type="password" value={form.password ?? ''}
                 onChange={e => set('password', e.target.value)}
-                placeholder="At least 6 characters" />
+                placeholder="At least 8 characters" />
             </div>
             <div className="form-group">
               <label>Confirm Password</label>

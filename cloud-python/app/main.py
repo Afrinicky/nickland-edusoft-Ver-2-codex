@@ -1061,7 +1061,23 @@ def create_app(store=None) -> FastAPI:
                            detail=f'Lease to {lease["licence"]["not_after"][:10]} '
                                   f'({lease["licence"]["access"]}).',
                            remote_addr=_client_addr(request))
+        if isinstance(lease, dict):
+            lease["identities"] = _identities_for(repo, school["school_id"])
         return lease
+
+    def _identities_for(repo, school_id):
+        """The emails this school's accounts sign in with online, so the
+        desktop accepts the same email. No password, no token."""
+        try:
+            rows = repo.find("platform_identities", {"school_id": school_id}, order_by="id")
+        except Exception:
+            return []
+        out = []
+        for r in rows or []:
+            if r.get("email") and r.get("username"):
+                out.append({"email": r["email"], "username": r["username"],
+                            "role": r.get("role") or ""})
+        return out
 
     @app.post("/api/v1/seals/draw")
     async def draw_seals(request: Request, x_school_key: str = Header(None)):

@@ -63,6 +63,24 @@ function decide(local, base, incoming) {
   return 'conflict';
 }
 
+// Sign-in details. A person's password is the same everywhere they sign in, so
+// when two places changed it, the later change is the password — whichever
+// side holds it. Every other column of `users` keeps the table's authority.
+const CREDENTIAL_FIELDS = new Set(['password_hash', 'must_change_password']);
+
+/** When this account's password last changed here, from the journal. */
+function credentialsChangedAt(db, recordUid) {
+  try {
+    const row = db.prepare(`
+      SELECT max(happened_at) AS at FROM sync_journal
+       WHERE table_name = 'users' AND record_uid = ? AND op IN ('insert', 'update')
+         AND json_extract(after_json, '$.password_hash')
+             IS NOT json_extract(before_json, '$.password_hash')
+    `).get(recordUid);
+    return row ? row.at : null;
+  } catch (_) { return null; }
+}
+
 // Columns that are never taken from an incoming entry. `id` is this database's
 // own numbering; `record_uid` is set explicitly and must never be rewritten.
 const NEVER_COPIED = new Set(['id', 'record_uid']);
@@ -292,25 +310,39 @@ function updateRow(db, entry, incoming, { existing, authority, incomingWins, use
   // wire.resolveBefore for why a reference it cannot find is simply dropped.
   const baseRefs = wire.resolveBefore(db, entry);
   const sets = {}; const conflicts = [];
+  const accounts = entry.table === 'users';
+  let newer = null;
 
   for (const [column, value] of Object.entries(incoming)) {
     const baseValue = Object.prototype.hasOwnProperty.call(baseRefs, column)
       ? baseRefs[column]
       : (base && Object.prototype.hasOwnProperty.call(base, column) && !(entry.before_refs || {})[column]
         ? base[column] : undefined);
+    // An account column the sender did not change is not a clash: a sign-in
+    // elsewhere must never put back a password changed here.
+    if (accounts && baseValue !== undefined && sameValue(baseValue, value)) continue;
     const verdict = decide(existing[column], baseValue, value);
     if (verdict === 'noop') continue;
     if (verdict === 'applied') { sets[column] = value; continue; }
 
     // A genuine clash. Whoever does not win has their value written down.
     conflicts.push(column);
-    if (incomingWins) sets[column] = value;
+    let wins = incomingWins;
+    if (accounts && CREDENTIAL_FIELDS.has(column)) {
+      if (newer === null) {
+        const localAt = credentialsChangedAt(db, entry.record_uid);
+        const theirs = String(entry.happened_at || '');
+        newer = !!theirs && (!localAt || theirs > String(localAt));
+      }
+      wins = newer;
+    }
+    if (wins) sets[column] = value;
     recordConflict(db, {
       change_type: `sync:${entry.op}`, change_uuid: entry.entry_uid,
       entity_type: entry.table, field: column,
       base_value: baseValue === undefined ? null : baseValue,
-      cloud_value: incomingWins ? existing[column] : value,
-      local_value: incomingWins ? value : existing[column],
+      cloud_value: wins ? existing[column] : value,
+      local_value: wins ? value : existing[column],
       student_id: existing.student_id || null,
       subject_id: existing.subject_id || null,
       term_id: existing.term_id || null,
