@@ -510,8 +510,8 @@ class PgStore:
         return [{"id": int(r[0]), "type": r[1], "payload": r[2]} for r in rows]
 
 
-def refuse_transaction_pooler(dsn):
-    """Refuse Neon's pooled endpoint, with the reason and the fix.
+def neon_direct(dsn):
+    """Neon's pooled endpoint, turned into its direct one.
 
     Neon's `-pooler` host is PgBouncer in TRANSACTION mode: each statement may
     run on a different server connection, and a session setting made on one
@@ -522,24 +522,24 @@ def refuse_transaction_pooler(dsn):
     was written where the service never looks, and every desktop got 401.
     Worse, one school's statements could run against another school's schema.
 
-    The service keeps its own connection pool, so it gains nothing from Neon's.
-    The direct endpoint is the same host without `-pooler`.
+    The direct endpoint is the same host without `-pooler`, with the same user,
+    password and database, so the pooled string is rewritten rather than
+    refused: it is what the Neon dialog offers first, and pasting it is the
+    commonest way to get this wrong. The service keeps its own connection
+    pool and gains nothing from Neon's.
     """
-    from urllib.parse import urlsplit
+    from urllib.parse import urlsplit, urlunsplit
     try:
-        host = urlsplit(dsn).hostname or ""
+        parts = urlsplit(dsn)
+        host = parts.hostname or ""
     except Exception:
-        return
-    if "-pooler." in host and os.environ.get("ALLOW_TRANSACTION_POOLER") != "1":
-        raise RuntimeError(
-            "DATABASE_URL points at Neon's pooled endpoint (" + host + "). "
-            "That is PgBouncer in transaction mode, which leaks each school's "
-            "search_path into other statements: school keys are written where "
-            "the service cannot find them and desktops get 401. Use the direct "
-            "endpoint instead - the same string with '-pooler' removed from the "
-            "host: " + host.replace("-pooler.", ".", 1) + ". This service keeps "
-            "its own connection pool and does not need Neon's."
-        )
+        return dsn
+    if "-pooler." not in host or os.environ.get("ALLOW_TRANSACTION_POOLER") == "1":
+        return dsn
+    direct = host.replace("-pooler.", ".", 1)
+    print(f"[edusoft] database: using Neon's direct endpoint {direct}, not the pooled "
+          f"{host} - the pooler would leak each school's search_path", flush=True)
+    return urlunsplit(parts._replace(netloc=parts.netloc.replace(host, direct, 1)))
 
 
 def create_store():
@@ -555,8 +555,7 @@ def create_store():
     """
     dsn = os.environ.get("DATABASE_URL")
     if dsn:
-        refuse_transaction_pooler(dsn)
-        return PgStore(dsn)
+        return PgStore(neon_direct(dsn))
     if os.environ.get("ALLOW_MEMORY_STORE") == "1":
         return MemoryStore()
     raise RuntimeError(

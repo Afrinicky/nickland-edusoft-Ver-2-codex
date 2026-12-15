@@ -105,6 +105,7 @@ RUN if [ "$SURFACES" = "app" ]; then rm -rf ./site ./console; \
 # checkout — so both are copied here rather than one being remembered.
 COPY cloud-python/schema.sql ./schema.sql
 COPY cloud-python/schema-saas.sql ./schema-saas.sql
+COPY cloud-python/boot.py ./boot.py
 
 # A SCHOOL's tables, and the designations, classes, grading bands and settings
 # every school opens with — read by app/school/db.py when a school is enrolled.
@@ -123,4 +124,6 @@ USER appuser
 EXPOSE 8080
 
 # Honor the platform-provided $PORT (Render/Fly/Cloud Run set it).
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers ${WEB_CONCURRENCY:-2}"]
+# boot.py runs uvicorn and, if it dies on the way up, answers for a minute
+# with the reason, so the Worker can show it instead of "exit code 1".
+CMD ["python", "boot.py"]

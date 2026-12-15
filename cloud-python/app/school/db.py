@@ -70,8 +70,8 @@ def pool():
                     "DATABASE_URL is not set. The online system keeps every school's "
                     "database in Postgres; without it there is nothing to serve."
                 )
-            from ..store import refuse_transaction_pooler
-            refuse_transaction_pooler(dsn)
+            from ..store import neon_direct
+            dsn = neon_direct(dsn)
             _pool = ConnectionPool(dsn, min_size=0, max_size=12, open=True,
                                    kwargs={"autocommit": True, "row_factory": dict_row})
     return _pool

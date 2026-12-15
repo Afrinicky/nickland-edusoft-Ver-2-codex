@@ -185,10 +185,16 @@ export class EdusoftCloud extends DurableObject {
     for (let i = 0; i < READY_ATTEMPTS; i++) {
       // A container that has already stopped will not start answering, so
       // say why now rather than after the full wait.
-      if (this.exited) throw new Error(`it stopped while starting: ${this.lastExit}`);
+      if (this.exited) throw new Error(`it stopped while starting: ${this.lastExit}`
+        + (last ? ` (while waiting, /health said: ${last})` : ''));
       try {
         const res = await port.fetch('http://container/health');
         if (res.ok) { this.healthy = true; return; }
+        // boot.py answers this way when the service died on the way up, with
+        // the line that says why. Waiting longer will not change it.
+        if (res.headers.get('x-edusoft-boot-failed')) {
+          throw new Error((await res.text()).slice(0, 700));
+        }
         last = `health answered ${res.status}`;
       } catch (e) {
         last = (e && e.message) || String(e);
