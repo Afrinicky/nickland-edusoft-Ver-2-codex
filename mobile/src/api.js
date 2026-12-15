@@ -358,10 +358,15 @@ export const api = {
         })
       : request('/auth/password-reset/complete', { method: 'POST', body: { username, code, newPassword } }),
 
+  // The online school has its own route, which also hands back a new session
+  // (the old ones are revoked). It used to be sent the desktop's route, which
+  // the online service does not have, and every change failed with a 405.
   changePassword: (token, { currentPassword, newPassword }) =>
-    request(MODE === 'cloud' ? '/staff/password' : '/auth/password', {
-      method: 'POST', token, body: { currentPassword, newPassword, source: SOURCE },
-    }),
+    MODE === 'online'
+      ? school.changePassword(token, currentPassword, newPassword)
+      : request(MODE === 'cloud' ? '/staff/password' : '/auth/password', {
+          method: 'POST', token, body: { currentPassword, newPassword, source: SOURCE },
+        }),
 
   // Authed
   me: (token) => {
