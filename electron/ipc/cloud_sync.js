@@ -59,6 +59,8 @@ function licenceState(db) {
     // having a School ID: an existing school fills that in on the Connection
     // card to sync, long before this machine is activated.
     activated: !!getSetting(db, licenceLib.SETTINGS.token, ''),
+    // The school this computer's lease is for, as the cloud named it.
+    school_id: getSetting(db, 'cloud_school_id', '') || '',
     access: state.access,
     reason: state.reason,
     verified: state.verified,
@@ -139,6 +141,18 @@ module.exports = function registerCloudSyncHandlers(ipcMain, db) {
   // with on the website. Open to anybody at the keyboard, because on a fresh
   // install there IS nobody signed in yet — that is the state this clears.
   ipcMain.handle('licence:activate', async (_e, payload = {}) => {
+    // The address typed into the activation form is the one to use. It used to
+    // be ignored — activation read only the address saved on the Connection
+    // card — so a computer whose card was empty could not activate at all, and
+    // one whose card held an old address activated against the wrong service.
+    const typed = String(payload.portalUrl || '').trim().replace(/\/+$/, '');
+    if (typed) {
+      if (client.insecureBase(typed)) {
+        return { ok: false, error: 'insecure_url',
+                 message: 'The online address must start with https://' };
+      }
+      setSetting(db, 'cloud_base_url', typed, 'cloud');
+    }
     const result = await refresh.activate(db, payload);
     return { ...result, ...(result.ok ? licenceState(db) : {}) };
   });
