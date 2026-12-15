@@ -70,3 +70,67 @@ def class_for_term(db, student, term):
         return student.get("current_class_id")
     anyrow = db.one("SELECT 1 AS x FROM student_class_history WHERE student_id = %s LIMIT 1", (student["id"],))
     return None if anyrow else student.get("current_class_id")
+
+
+# ── writing: a movement made online ────────────────────────────────────────
+# The same record the office application's _movement.js keeps: the class
+# register dated the day of the move (so earlier terms keep the class the
+# pupil was in) and a line on the pupil's history.
+
+def _today():
+    import datetime
+    return datetime.date.today().isoformat()
+
+
+def _record_move(db, student_id, from_class, to_class, year_id, when):
+    latest = db.one("""SELECT id, class_group_id, enrolled_date FROM student_class_history
+                        WHERE student_id = %s AND academic_year_id = %s
+                        ORDER BY COALESCE(enrolled_date, '') DESC, id DESC LIMIT 1""",
+                    (student_id, year_id))
+    if not latest:
+        if from_class and int(from_class) != int(to_class):
+            db.run("""INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
+                      VALUES (%s, %s, %s, NULL)""", (student_id, from_class, year_id))
+    else:
+        if int(latest["class_group_id"]) == int(to_class):
+            return
+        if str(latest.get("enrolled_date") or "") >= when:
+            db.run("UPDATE student_class_history SET class_group_id = %s WHERE id = %s", (to_class, latest["id"]))
+            return
+    db.run("""INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
+              VALUES (%s, %s, %s, %s)""", (student_id, to_class, year_id, when))
+
+
+def record_movement(db, actor, student_id, *, from_class=None, to_class=None,
+                    from_status=None, to_status=None, reason=None):
+    """Call AFTER the students row has been written. Never raises."""
+    try:
+        when = _today()
+        year_id = _current_year_id(db)
+        names = {}
+        for cid in (from_class, to_class):
+            if cid:
+                c = db.one("SELECT name FROM class_groups WHERE id = %s", (cid,))
+                names[cid] = c["name"] if c else str(cid)
+        title = None
+        if to_class and from_class != to_class:
+            if year_id:
+                _record_move(db, student_id, from_class, to_class, year_id, when)
+            title = f"Moved class: {names.get(from_class, 'no class')} → {names.get(to_class)}"
+        if to_status and to_status != (from_status or "Active"):
+            if year_id and to_status != "Active" and from_class:
+                has = db.one("SELECT 1 AS x FROM student_class_history WHERE student_id = %s AND academic_year_id = %s",
+                             (student_id, year_id))
+                if not has:
+                    db.run("""INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
+                              VALUES (%s, %s, %s, NULL)""", (student_id, from_class, year_id))
+            title = (f"Reinstated (was {from_status})" if to_status == "Active"
+                     else "Suspended" if to_status == "Suspended"
+                     else "Graduated" if to_status == "Graduated"
+                     else f"Taken off the roll: {to_status}")
+        if title:
+            db.run("""INSERT INTO student_events (student_id, event_type, title, description, date, recorded_by)
+                      VALUES (%s, 'movement', %s, %s, %s, %s)""",
+                   (student_id, title, reason or None, when, (actor or {}).get("user_id")))
+    except Exception:  # the pupil's own save must never fail because of the history
+        pass

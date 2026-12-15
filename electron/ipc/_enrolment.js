@@ -103,6 +103,59 @@ function termIdForDate(db, date) {
 }
 
 // ── Rosters ─────────────────────────────────────────────────────────────────
+//
+// A year can hold more than one register entry for a pupil: a move from
+// Basic 1A to Basic 1B in the second term is a second row, dated the day it
+// took effect. A term then reads the entry in force when it ended — the
+// latest one dated on or before its end date — so the first term's lists and
+// report cards keep the pupil in 1A. Undated entries count from the start of
+// the year. When no entry is dated early enough, the year's first entry is
+// used (entries written by promotion carry the day promotion ran).
+
+const FAR_FUTURE = '9999-12-31';
+
+function termRow(db, termId) {
+  if (termId == null || termId === '') return null;
+  try { return db.prepare('SELECT id, academic_year_id, term_number, start_date, end_date FROM terms WHERE id = ?').get(termId) || null; }
+  catch (_) { return null; }
+}
+
+function currentTermRow(db) {
+  try { return db.prepare('SELECT id, academic_year_id, term_number, start_date, end_date FROM terms WHERE is_current = 1 ORDER BY id DESC LIMIT 1').get() || null; }
+  catch (_) { return null; }
+}
+
+// 'current' — the current term, a later term of the current year, or no term
+//             at all: today's classes (students.current_class_id).
+// 'earlier' — an earlier term of the current year: the register, falling
+//             back to today's class.
+// 'past' / 'future' — another academic year (see yearTense).
+function termTense(db, termId) {
+  const t = termRow(db, termId);
+  if (!t || !t.academic_year_id) return { tense: 'current', term: t };
+  const yt = yearTense(db, t.academic_year_id);
+  if (yt !== 'current') return { tense: yt, term: t };
+  const cur = currentTermRow(db);
+  if (!cur || Number(cur.id) === Number(t.id) || Number(cur.academic_year_id) !== Number(t.academic_year_id)) {
+    return { tense: 'current', term: t };
+  }
+  const earlier = (t.start_date && cur.start_date)
+    ? String(t.start_date) < String(cur.start_date)
+    : Number(t.term_number) < Number(cur.term_number);
+  return { tense: earlier ? 'earlier' : 'current', term: t };
+}
+
+// SQL for "the register's class for this pupil in year ? as at date ?".
+// Parameters, in order: yearId, asAt, yearId.
+function registerClassSql(a) {
+  return `COALESCE(
+    (SELECT h.class_group_id FROM student_class_history h
+      WHERE h.student_id = ${a}.id AND h.academic_year_id = ? AND COALESCE(h.enrolled_date, '') <= ?
+      ORDER BY COALESCE(h.enrolled_date, '') DESC, h.id DESC LIMIT 1),
+    (SELECT h.class_group_id FROM student_class_history h
+      WHERE h.student_id = ${a}.id AND h.academic_year_id = ?
+      ORDER BY COALESCE(h.enrolled_date, '') ASC, h.id ASC LIMIT 1))`;
+}
 
 // The WHERE fragment for "pupils on the roll of <class> in <term>".
 //
@@ -114,8 +167,9 @@ function termIdForDate(db, date) {
 // capture an unqualified `id` inside the subquery.
 function rosterWhere(db, termId, alias = 'students') {
   const a = alias || 'students';
-  const yearId = yearOfTerm(db, termId);
-  const tense = yearId ? yearTense(db, yearId) : 'current';
+  const { tense, term } = termTense(db, termId);
+  const yearId = term ? Number(term.academic_year_id) : null;
+  const asAt = (term && term.end_date) || FAR_FUTURE;
 
   if (tense === 'current') {
     return {
@@ -124,25 +178,32 @@ function rosterWhere(db, termId, alias = 'students') {
       yearId, tense,
     };
   }
-  const row = `(SELECT h.class_group_id FROM student_class_history h
-                 WHERE h.student_id = ${a}.id AND h.academic_year_id = ?
-                 ORDER BY h.id DESC LIMIT 1)`;
+  const reg = registerClassSql(a);
+  const registered = `EXISTS (SELECT 1 FROM student_class_history h3
+                              WHERE h3.student_id = ${a}.id AND h3.academic_year_id = ?)`;
   if (tense === 'future') {
     return {
-      sql: `COALESCE(${row}, ${a}.current_class_id) = ? AND ${a}.status = 'Active'`,
-      params: classId => [yearId, classId],
+      sql: `COALESCE(${reg}, ${a}.current_class_id) = ? AND ${a}.status = 'Active'`,
+      params: classId => [yearId, asAt, yearId, classId],
+      yearId, tense,
+    };
+  }
+  if (tense === 'earlier') {
+    // Earlier this year: a pupil who has since left is still on that term's
+    // roll if they were registered in the year.
+    return {
+      sql: `COALESCE(${reg}, ${a}.current_class_id) = ? AND (${a}.status = 'Active' OR ${registered})`,
+      params: classId => [yearId, asAt, yearId, classId, yearId],
       yearId, tense,
     };
   }
   // Past year.
   return {
-    sql: `COALESCE(${row},
+    sql: `COALESCE(${reg},
             CASE WHEN NOT EXISTS (SELECT 1 FROM student_class_history h2 WHERE h2.student_id = ${a}.id)
                  THEN ${a}.current_class_id ELSE NULL END) = ?
-          AND (${a}.status = 'Active'
-               OR EXISTS (SELECT 1 FROM student_class_history h3
-                          WHERE h3.student_id = ${a}.id AND h3.academic_year_id = ?))`,
-    params: classId => [yearId, classId, yearId],
+          AND (${a}.status = 'Active' OR ${registered})`,
+    params: classId => [yearId, asAt, yearId, classId, yearId],
     yearId, tense,
   };
 }
@@ -155,23 +216,37 @@ function rosterStudents(db, classId, termId, columns = 'id, index_number, surnam
     .all(...r.params(classId));
 }
 
-// One pupil's class in a given academic year (null if not on roll that year).
-function classForYear(db, studentId, yearId) {
+function registerClassAt(db, studentId, yearId, asAt) {
+  const r = db.prepare(`SELECT class_group_id FROM student_class_history
+      WHERE student_id = ? AND academic_year_id = ? AND COALESCE(enrolled_date, '') <= ?
+      ORDER BY COALESCE(enrolled_date, '') DESC, id DESC LIMIT 1`).get(studentId, yearId, asAt || FAR_FUTURE)
+    || db.prepare(`SELECT class_group_id FROM student_class_history
+      WHERE student_id = ? AND academic_year_id = ?
+      ORDER BY COALESCE(enrolled_date, '') ASC, id ASC LIMIT 1`).get(studentId, yearId);
+  return r && r.class_group_id ? Number(r.class_group_id) : null;
+}
+
+// One pupil's class in a given academic year as at a date (null if not on
+// roll that year). Without a date, the class they finished the year in.
+function classForYear(db, studentId, yearId, asAt) {
   const stu = db.prepare('SELECT current_class_id FROM students WHERE id = ?').get(studentId);
   if (!stu) return null;
   const tense = yearId ? yearTense(db, yearId) : 'current';
-  if (tense === 'current') return stu.current_class_id ?? null;
-  const row = db.prepare(`SELECT class_group_id FROM student_class_history
-                          WHERE student_id = ? AND academic_year_id = ? ORDER BY id DESC LIMIT 1`)
-    .get(studentId, yearId);
-  if (row && row.class_group_id) return Number(row.class_group_id);
-  if (tense === 'future') return stu.current_class_id ?? null;
+  if (tense === 'current' && !asAt) return stu.current_class_id ?? null;
+  const reg = registerClassAt(db, studentId, yearId, asAt);
+  if (reg) return reg;
+  if (tense === 'current' || tense === 'future') return stu.current_class_id ?? null;
   const any = db.prepare('SELECT 1 AS x FROM student_class_history WHERE student_id = ? LIMIT 1').get(studentId);
   return any ? null : (stu.current_class_id ?? null);
 }
 
 function classForTerm(db, studentId, termId) {
-  return classForYear(db, studentId, yearOfTerm(db, termId));
+  const { tense, term } = termTense(db, termId);
+  if (tense === 'current') {
+    const stu = db.prepare('SELECT current_class_id FROM students WHERE id = ?').get(studentId);
+    return stu ? (stu.current_class_id ?? null) : null;
+  }
+  return classForYear(db, studentId, Number(term.academic_year_id), term.end_date || FAR_FUTURE);
 }
 
 // A student row with class_name / class_short / current_class_id describing
@@ -186,10 +261,15 @@ function withClassForTerm(db, student, termId) {
 
 // ── Writing the register ────────────────────────────────────────────────────
 
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+// The pupil's class for a whole year: sets the year's latest entry (or makes
+// the first). Used by promotion and admission.
 function recordEnrolment(db, studentId, classId, yearId, date) {
   if (!studentId || !classId || !yearId) return;
   const ex = db.prepare(`SELECT id, class_group_id FROM student_class_history
-                         WHERE student_id = ? AND academic_year_id = ? ORDER BY id DESC LIMIT 1`)
+                         WHERE student_id = ? AND academic_year_id = ?
+                         ORDER BY COALESCE(enrolled_date, '') DESC, id DESC LIMIT 1`)
     .get(studentId, yearId);
   if (ex) {
     if (Number(ex.class_group_id) !== Number(classId)) {
@@ -198,7 +278,33 @@ function recordEnrolment(db, studentId, classId, yearId, date) {
     return;
   }
   db.prepare(`INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
-              VALUES (?, ?, ?, ?)`).run(studentId, classId, yearId, date || new Date().toISOString().slice(0, 10));
+              VALUES (?, ?, ?, ?)`).run(studentId, classId, yearId, date || todayISO());
+}
+
+// A move during the year, effective `date`: a new dated entry, so the terms
+// before it keep the class the pupil was in. The class being left is written
+// first when the pupil had no entry yet this year (undated: the whole year
+// up to the move). A second move on the same day replaces the first.
+function recordMove(db, studentId, fromClassId, toClassId, yearId, date) {
+  if (!studentId || !toClassId || !yearId) return;
+  const when = date || todayISO();
+  const latest = db.prepare(`SELECT id, class_group_id, enrolled_date FROM student_class_history
+                             WHERE student_id = ? AND academic_year_id = ?
+                             ORDER BY COALESCE(enrolled_date, '') DESC, id DESC LIMIT 1`).get(studentId, yearId);
+  if (!latest) {
+    if (fromClassId && Number(fromClassId) !== Number(toClassId)) {
+      db.prepare(`INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
+                  VALUES (?, ?, ?, NULL)`).run(studentId, fromClassId, yearId);
+    }
+  } else {
+    if (Number(latest.class_group_id) === Number(toClassId)) return;
+    if (String(latest.enrolled_date || '') >= when) {
+      db.prepare('UPDATE student_class_history SET class_group_id = ? WHERE id = ?').run(toClassId, latest.id);
+      return;
+    }
+  }
+  db.prepare(`INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
+              VALUES (?, ?, ?, ?)`).run(studentId, toClassId, yearId, when);
 }
 
 // Call whenever a pupil's current class is set (admission, edit, import):
@@ -335,15 +441,30 @@ function promoteIntoYear(db, targetYearId, mappingOverride, opts = {}) {
   const run = () => {
     const setClass = db.prepare('UPDATE students SET current_class_id = ? WHERE id = ?');
     const setGrad = db.prepare("UPDATE students SET status = 'Graduated' WHERE id = ?");
+    // The pupil's history (Students Status → Movement history) says what the
+    // year-end did, the same as a move made by hand.
+    const names = new Map(plan.classes.map(c => [Number(c.id), c.name]));
+    const yr = (plan.target_year && plan.target_year.label) || '';
+    let userId = null;
+    try { userId = require('./_security').getCurrentUserId() || null; } catch (_) {}
+    const event = db.prepare(`INSERT INTO student_events (student_id, event_type, title, description, date, recorded_by)
+                              VALUES (?, 'movement', ?, ?, ?, ?)`);
+    const note = (id, title) => { try { event.run(id, title, `Year-end promotion into ${yr}`, date, userId); } catch (_) {} };
     for (const it of plan.items) {
       if (it.action === 'skip') { result.skipped++; continue; }
-      if (fromYear && it.prev_class_id) recordEnrolment(db, it.student_id, it.prev_class_id, fromYear);
+      if (fromYear && it.prev_class_id) recordEnrolment(db, it.student_id, it.prev_class_id, fromYear, (plan.from_year && plan.from_year.start_date) || null);
       if (it.action === 'graduate') {
-        if (opts.graduate !== false) { setGrad.run(it.student_id); result.graduated++; }
+        if (opts.graduate !== false) {
+          setGrad.run(it.student_id); result.graduated++;
+          note(it.student_id, `Graduated from ${names.get(Number(it.from_class_id)) || 'the school'}`);
+        }
         continue;
       }
-      if (it.action === 'promote') { setClass.run(it.to_class_id, it.student_id); result.promoted++; }
-      else if (it.action === 'repeat') result.repeated++;
+      if (it.action === 'promote') {
+        setClass.run(it.to_class_id, it.student_id); result.promoted++;
+        note(it.student_id, `Promoted: ${names.get(Number(it.from_class_id)) || '—'} → ${names.get(Number(it.to_class_id)) || '—'}`);
+      } else if (it.action === 'repeat') note(it.student_id, `Repeating ${names.get(Number(it.to_class_id)) || 'the class'}`);
+      if (it.action === 'repeat') result.repeated++;
       else if (it.action === 'keep') result.kept++;
       recordEnrolment(db, it.student_id, it.to_class_id, target, date);
     }
@@ -431,7 +552,7 @@ function onCurrentYearChanged(db, oldYearId, newYearId, { promote = true } = {})
 
 module.exports = {
   currentYearId, yearOfTerm, termIdForDate, orderedYears, yearTense, previousYearId,
-  rosterWhere, rosterStudents, classForYear, classForTerm, withClassForTerm,
-  recordEnrolment, noteCurrentClass,
+  rosterWhere, rosterStudents, classForYear, classForTerm, withClassForTerm, termTense,
+  recordEnrolment, recordMove, noteCurrentClass,
   promotionPlan, promoteIntoYear, confirmCurrentClasses, promotionStatus, onCurrentYearChanged,
 };

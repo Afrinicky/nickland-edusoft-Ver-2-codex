@@ -11,6 +11,10 @@
 // admission and then had no way to correct a typo in any of them without
 // opening the pupil's record.
 const studentStatus = require('./_student_status');
+// A class or status changed on the sheet is a MOVEMENT, recorded exactly as
+// the Students Status tab records it: the class register (so earlier terms
+// keep the class the pupil was in), the pupil's history and the audit log.
+const movement = require('./_movement');
 
 // Whitelist of fields that the sheet is allowed to edit directly.
 // Each entry maps the sheet column → DB column and an optional validator.
@@ -109,6 +113,13 @@ module.exports = function registerStudentsSheetHandlers(ipcMain, db) {
               errors.push(`Student #${change.studentId}: index number "${cleanValue}" already used`);
               continue;
             }
+          }
+          const moved = movement.movementForField(db, change.studentId, change.field, cleanValue,
+            { source: 'students sheet', inTransaction: true });
+          if (moved) {
+            if (!moved.ok) { errors.push(`Student #${change.studentId} ${change.field}: ${moved.error}`); continue; }
+            updated++;
+            continue;
           }
           const spec = FIELD_MAP[change.field];
           db.prepare(
@@ -218,10 +229,14 @@ function updateCell(db, { studentId, field, value }) {
       }
     }
 
-    const spec = FIELD_MAP[field];
-    db.prepare(
-      `UPDATE students SET ${spec.col} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-    ).run(cleanValue, studentId);
+    const moved = movement.movementForField(db, studentId, field, cleanValue, { source: 'students sheet' });
+    if (moved && !moved.ok) return { ok: false, error: moved.error };
+    if (!moved) {
+      const spec = FIELD_MAP[field];
+      db.prepare(
+        `UPDATE students SET ${spec.col} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      ).run(cleanValue, studentId);
+    }
 
     // Return the updated row so the UI can refresh computed fields like age
     const updated = db.prepare(`

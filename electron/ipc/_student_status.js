@@ -15,13 +15,15 @@
 // Every value either screen could already write is kept, because a school's
 // existing records use them and a migration that renamed them would be
 // rewriting history to tidy a list. What is new is that both screens now offer
-// the same six, in the same order, with the same meanings:
+// the same list, in the same order, with the same meanings:
 //
 //   Active       on the roll, in class
 //   Suspended    temporarily out, still on the roll and still billed
 //   Withdrawn    the parent took them out
 //   Transferred  left for another school — a withdrawal a school distinguishes
 //                because it is asked to say so on the GES returns
+//   Dismissed    removed by the school (expelled) — distinct on the GES
+//                returns and in the pupil's record
 //   Graduated    completed the school
 //   Inactive     the older catch-all, kept because records carry it
 //
@@ -41,6 +43,8 @@ const STATUSES = [
     note: 'The parent took them out', needs_reason: true },
   { value: 'Transferred', label: 'Transferred', on_roll: false,
     note: 'Left for another school', needs_reason: true },
+  { value: 'Dismissed', label: 'Dismissed', on_roll: false,
+    note: 'Removed by the school', needs_reason: true },
   { value: 'Graduated', label: 'Graduated', on_roll: false,
     note: 'Completed the school' },
   { value: 'Inactive', label: 'Inactive', on_roll: false,

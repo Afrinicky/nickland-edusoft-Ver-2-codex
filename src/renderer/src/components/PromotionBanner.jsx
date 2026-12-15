@@ -156,7 +156,7 @@ export default function PromotionBanner({ onChanged }) {
 
   return (
     <>
-      <div className="card mb-3" role="alert" style={{ borderLeft: '4px solid var(--warning)', background: 'var(--warning-bg)' }}>
+      <div className="card mb-3" role="alert" style={{ border: '1px solid var(--warning)', background: 'var(--warning-bg)' }}>
         <div style={{ display: 'flex', gap: 16, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div>
             <div style={{ fontWeight: 600, color: 'var(--warning)' }}>Students have not been promoted into {status.target_year?.label}</div>

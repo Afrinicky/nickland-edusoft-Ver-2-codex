@@ -3170,3 +3170,147 @@ tr:hover td { background: var(--surface-2); }
   .os-fields    { grid-template-columns: 1fr; }
   .os-rows > div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* ═══════════════════════════════════════════════════════
+   STUDENTS STATUS — where pupils move
+   Pupils tab: class strip, selectable table, selection bar,
+   and a side panel that previews every move before it is made.
+   ═══════════════════════════════════════════════════════ */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --z-sticky: 20;
+  --z-panel: 60;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Pupils | Movement history */
+.mv-views { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px;
+  background: var(--surface-3); border-radius: var(--radius); }
+.mv-view { padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted);
+  transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out); }
+.mv-view:hover { color: var(--fg); }
+.mv-view.is-on { background: var(--surface-1); color: var(--primary); font-weight: 600; box-shadow: var(--shadow-sm); }
+.mv-view:focus-visible, .mv-class:focus-visible, .mv-name:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.mv-card { padding: 0; overflow: visible; }
+
+.mv-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+.mv-search { flex: 1 1 260px; max-width: 360px; }
+.mv-card .search-input, .mv-card select.select {
+  width: 100%; height: 36px; padding: 0 12px; font-size: 13px; color: var(--fg);
+  background: var(--surface-1); border: 1.5px solid var(--border); border-radius: var(--radius);
+  transition: border-color 0.15s;
+}
+.mv-card .search-input::placeholder { color: var(--muted); }
+.mv-card .search-input:focus, .mv-card select.select:focus { outline: none; border-color: var(--primary); }
+.mv-field { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.mv-field select.select { width: auto; min-width: 190px; }
+
+.mv-result { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500;
+  animation: mvFade 0.26s var(--ease-out); }
+.mv-result-success { color: var(--success); }
+.mv-result-muted { color: var(--muted); }
+.mv-result-error { color: var(--danger); }
+.mv-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* The class strip: every class, with how many pupils it holds for the filter. */
+.mv-classes { display: flex; gap: 6px; padding: 0 20px 14px; overflow-x: auto; scrollbar-width: thin;
+  border-bottom: 1px solid var(--border); }
+.mv-class { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--fg);
+  background: var(--surface-1); transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.mv-class:hover { border-color: var(--primary-100); background: var(--primary-50); }
+.mv-class.is-empty { color: var(--muted); }
+.mv-class.is-on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.mv-count { font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mv-class.is-on .mv-count { color: var(--primary-100); }
+
+/* The table */
+.mv-table td, .mv-table th { padding-top: 9px; padding-bottom: 9px; }
+.mv-table tbody tr { cursor: default; }
+.mv-table tbody tr.is-selected td { background: var(--primary-50); }
+.mv-table tbody tr.is-selected:hover td { background: var(--primary-100); }
+.mv-check { width: 44px; padding-right: 0 !important; }
+.mv-check input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; vertical-align: middle; }
+.mv-index { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.mv-name { display: inline-flex; align-items: center; gap: 10px; padding: 2px 4px 2px 0; border-radius: 6px;
+  color: var(--fg); font-weight: 500; text-align: left; }
+.mv-name:hover span { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.mv-reason { max-width: 240px; margin-top: 3px; font-size: 12px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-actions-h, .mv-actions { width: 1%; white-space: nowrap; text-align: right; }
+.mv-actions .btn { color: var(--primary); font-weight: 500; }
+.mv-table tbody tr.is-selected .avatar { background: var(--surface-1, #fff); box-shadow: 0 0 0 1px var(--primary-100); }
+.mv-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mv-note { max-width: 320px; color: var(--muted); }
+
+.mv-skeleton td i { display: block; height: 10px; width: 90px; border-radius: 5px;
+  background: linear-gradient(90deg, var(--surface-3), var(--surface-2), var(--surface-3));
+  background-size: 200% 100%; animation: mvShimmer 1.2s linear infinite; }
+
+/* The selection bar stays at the foot of the window while pupils are chosen. */
+.mv-bar { position: sticky; bottom: 12px; z-index: var(--z-sticky); display: flex; align-items: center; gap: 16px;
+  margin: 12px 16px 16px; padding: 10px 12px 10px 16px; border-radius: var(--radius-lg);
+  background: var(--surface-1); border: 1px solid var(--primary-100); box-shadow: var(--shadow-lg);
+  animation: mvRise 0.26s var(--ease-out); }
+.mv-bar-count { font-size: 13px; color: var(--fg); white-space: nowrap; }
+.mv-bar-count strong { font-variant-numeric: tabular-nums; color: var(--primary); }
+.mv-bar-moves { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.btn.mv-danger { color: var(--danger); }
+.btn.mv-danger:hover { border-color: var(--danger); background: var(--danger-bg); }
+
+/* The side panel: choose the move, see every pupil's from → to, confirm. */
+.mv-scrim { position: fixed; inset: 0; z-index: var(--z-panel); background: rgba(15, 23, 42, 0.28);
+  display: flex; justify-content: flex-end; animation: mvFade 0.18s var(--ease-out); }
+.mv-panel { width: min(480px, 100vw); height: 100%; display: flex; flex-direction: column;
+  background: var(--surface-1); box-shadow: var(--shadow-lg); animation: mvSlide 0.26s var(--ease-out); }
+.mv-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 18px 20px; border-bottom: 1px solid var(--border); }
+.mv-panel-head h2 { font-size: 17px; font-weight: 650; color: var(--fg); letter-spacing: -0.01em; text-wrap: balance; }
+.mv-panel-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+.mv-lede { font-size: 13px; line-height: 1.5; color: var(--fg); max-width: 65ch; }
+.mv-panel-foot { padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); }
+.mv-panel-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.mv-error { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; color: var(--danger); }
+
+.mv-statuses { border: none; display: flex; flex-direction: column; gap: 6px; }
+.mv-statuses legend { font-size: 13px; font-weight: 500; color: var(--fg); margin-bottom: 8px; }
+.mv-status { display: grid; grid-template-columns: 18px 110px 1fr; align-items: center; gap: 10px;
+  padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer;
+  transition: border-color 0.15s, background 0.15s; }
+.mv-status:hover { border-color: var(--primary-100); }
+.mv-status.is-on { border-color: var(--primary); background: var(--primary-50); }
+.mv-status input { accent-color: var(--primary); }
+.mv-status-name { font-size: 13px; font-weight: 600; color: var(--fg); }
+.mv-status-note { font-size: 12px; color: var(--muted); }
+
+.mv-preview { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.mv-preview h3 { font-size: 13px; font-weight: 600; color: var(--fg); padding: 10px 12px;
+  background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.mv-skipcount { font-weight: 500; color: var(--muted); }
+.mv-preview ul { list-style: none; max-height: 320px; overflow-y: auto; }
+.mv-preview li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 12.5px;
+  border-bottom: 1px solid var(--border); }
+.mv-preview li:last-child { border-bottom: none; }
+.mv-p-name { font-weight: 500; color: var(--fg); }
+.mv-p-move { color: var(--fg); text-align: right; }
+.mv-p-move b { color: var(--primary); font-weight: 600; }
+.mv-preview li.is-skip .mv-p-name { color: var(--muted); }
+.mv-p-skip { color: var(--warning); text-align: right; }
+
+@keyframes mvFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mvSlide { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mvRise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mvShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .mv-panel, .mv-bar, .mv-result { animation: mvFade 0.12s linear; }
+  .mv-skeleton td i { animation: none; }
+}
+@media (max-width: 760px) {
+  .mv-bar { flex-wrap: wrap; }
+  .mv-field select.select { min-width: 0; }
+}
