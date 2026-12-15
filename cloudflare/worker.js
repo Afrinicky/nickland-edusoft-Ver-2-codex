@@ -189,6 +189,11 @@ export class EdusoftCloud extends DurableObject {
       try {
         const res = await port.fetch('http://container/health');
         if (res.ok) { this.healthy = true; return; }
+        // boot.py answers this way when the service died on the way up, with
+        // the line that says why. Waiting longer will not change it.
+        if (res.headers.get('x-edusoft-boot-failed')) {
+          throw new Error((await res.text()).slice(0, 700));
+        }
         last = `health answered ${res.status}`;
       } catch (e) {
         last = (e && e.message) || String(e);
