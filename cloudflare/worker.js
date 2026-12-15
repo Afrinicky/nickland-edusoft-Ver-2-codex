@@ -84,7 +84,17 @@ export class EdusoftCloud extends DurableObject {
         { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' } });
     }
     try {
-      return await this.container.getTcpPort(PORT).fetch(request);
+      // The hop to the container is plain HTTP — Cloudflare refuses HTTPS
+      // there ("Connecting to a container using HTTPS is not currently
+      // supported"), and the link is already private. The browser's request
+      // arrived over HTTPS, so say so, for anything the service builds from
+      // the scheme.
+      const url = new URL(request.url);
+      const scheme = url.protocol.replace(':', '');
+      url.protocol = 'http:';
+      const forwarded = new Request(url, request);
+      forwarded.headers.set('x-forwarded-proto', scheme);
+      return await this.container.getTcpPort(PORT).fetch(forwarded);
     } catch (e) {
       // The container answered /health and then failed this request — it
       // stopped in between, or dropped the connection. Uncaught, this is
