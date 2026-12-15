@@ -51,6 +51,7 @@ const STATUSES = [
   { value: 'Suspended', label: 'Suspended', note: 'Temporarily out, still on the roll', needsReason: true },
   { value: 'Withdrawn', label: 'Withdrawn', note: 'The parent took them out', needsReason: true },
   { value: 'Transferred', label: 'Transferred', note: 'Left for another school', needsReason: true },
+  { value: 'Dismissed', label: 'Dismissed', note: 'Removed by the school', needsReason: true },
   { value: 'Graduated', label: 'Graduated', note: 'Completed the school' },
   { value: 'Inactive', label: 'Inactive', note: 'No longer attending — the older catch-all', needsReason: true },
 ];

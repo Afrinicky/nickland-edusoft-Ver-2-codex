@@ -365,9 +365,20 @@ function registerAdminRoutes({ add, db, json, can, API, getSetting, setSetting, 
     if ('surname' in patch && !String(patch.surname || '').trim()) return bad(res, 'A surname is required.');
     if ('first_name' in patch && !String(patch.first_name || '').trim()) return bad(res, 'A first name is required.');
 
+    // A class change is a movement: the class register (so earlier terms keep
+    // the class the pupil was in), the pupil's history — the same as the
+    // office PC's Students Status tab. See ipc/_movement.js.
+    if (patch.current_class_id && Number(patch.current_class_id) !== Number(existing.current_class_id)) {
+      const moved = require('../ipc/_movement').movementForField(db, id, 'current_class_id',
+        Number(patch.current_class_id), { source: 'browser' });
+      if (moved && !moved.ok) return bad(res, moved.error);
+    }
+    delete patch.current_class_id;
     const cols = Object.keys(patch);
-    db.prepare(`UPDATE students SET ${cols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`)
-      .run(...cols.map(c => (patch[c] === '' ? null : patch[c])), id);
+    if (cols.length) {
+      db.prepare(`UPDATE students SET ${cols.map(c => `${c} = ?`).join(', ')} WHERE id = ?`)
+        .run(...cols.map(c => (patch[c] === '' ? null : patch[c])), id);
+    }
 
     try { require('./sync/outbox').enqueueStudentSnapshot(db, id); } catch (_) {}
     audit(db, ctx, 'student', id, 'update_student',
@@ -440,9 +451,11 @@ function registerAdminRoutes({ add, db, json, can, API, getSetting, setSetting, 
     // The reason goes on the RECORD, not only into the audit log. It used to go
     // only to the log, so a pupil withdrawn in a browser showed a blank Reason
     // on the office PC's Status tab and nobody could see why they had gone.
-    db.prepare('UPDATE students SET status = ?, inactive_reason = ? WHERE id = ?')
-      .run(status, status === 'Active' ? null : (reason || null), sid);
-    try { require('./sync/outbox').enqueueStudentSnapshot(db, sid); } catch (_) {}
+    // Through the movement engine, so the register keeps them on the rolls of
+    // the terms they were here for and their record says what happened.
+    const moved = require('../ipc/_movement').applyMovement(db,
+      { action: 'status', studentIds: [sid], status, reason }, { requireReason: false, source: 'browser' });
+    if (!moved.ok) return bad(res, moved.error);
     audit(db, ctx, 'student', sid, 'student_status',
       `${student.surname} ${student.first_name}: ${student.status} → ${status}${reason ? ` (${reason})` : ''}`,
       status === 'Active' ? 'normal' : 'high');

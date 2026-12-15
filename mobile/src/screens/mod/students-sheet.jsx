@@ -90,6 +90,7 @@ const STATUS_FILTERS = [
   { label: 'Suspended', value: 'Suspended' },
   { label: 'Withdrawn', value: 'Withdrawn' },
   { label: 'Transferred', value: 'Transferred' },
+  { label: 'Dismissed', value: 'Dismissed' },
   { label: 'Graduated', value: 'Graduated' },
   { label: 'Inactive', value: 'Inactive' },
 ];

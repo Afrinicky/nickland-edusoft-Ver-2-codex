@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useStore } from '../../store/index.js';
 import { displayAge } from '../../lib/format.js';
+import { STATUS_VALUES } from '../../lib/studentStatus.js';
 
 // Column definitions — order matters for display, width controls column size
 const COLUMNS = [
@@ -30,7 +31,7 @@ const COLUMNS = [
   { field: 'guardian_name',      label: "Guardian Name",    width: 160,  type: 'text' },
   { field: 'guardian_contact',   label: "Guardian Cont.",   width: 130,  type: 'text' },
   { field: 'guardian_email',     label: "Guardian Email",   width: 170,  type: 'text' },
-  { field: 'status',             label: 'Status',           width: 90,   type: 'enum',   values: ['Active', 'Inactive', 'Graduated', 'Transferred'] },
+  { field: 'status',             label: 'Status',           width: 90,   type: 'enum',   values: STATUS_VALUES },
   { field: 'inactive_reason',    label: 'Reason',           width: 130,  type: 'text' },
   { field: 'admission_date',     label: 'Admission Date',   width: 120,  type: 'date' },
   { field: 'notes',              label: 'Notes',            width: 200,  type: 'text' },

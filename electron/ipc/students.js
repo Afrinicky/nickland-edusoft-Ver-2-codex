@@ -1,5 +1,6 @@
 // Students IPC handlers — all student CRUD and bulk operations.
 const enrolment = require('./_enrolment');
+const movement = require('./_movement');
 const fs = require('fs');
 const path = require('path');
 // ExcelJS is required lazily inside the two import/export helpers so this module
@@ -116,27 +117,41 @@ function registerStudentHandlers(ipcMain, db, userDataPath) {
           if (dup) return { ok: false, error: `Index number "${idx}" is already used by another student.` };
         }
       }
-      // Did the class actually change? A form posts every field, class
-      // included, so only a real change is a new class for this year.
-      const before = data.current_class_id !== undefined
-        ? db.prepare('SELECT current_class_id FROM students WHERE id = ?').get(id)
-        : null;
+      // A class or status change is a movement — recorded in the class
+      // register, the pupil's history and the audit log, the same as the
+      // Students Status tab. A form posts every field, class included, so
+      // only a real change becomes one. The rest of the record saves as before.
+      const reasonGiven = data.inactive_reason !== undefined ? (data.inactive_reason || null) : undefined;
+      const prior = db.prepare('SELECT status FROM students WHERE id = ?').get(id);
+      const statusChanged = data.status && prior && data.status !== (prior.status || 'Active');
+      try {
+        db.transaction(() => {
+          for (const f of ['current_class_id', 'status']) {
+            if (data[f] === undefined || data[f] === '' || data[f] === null) continue;
+            const r = movement.movementForField(db, id, f, f === 'current_class_id' ? Number(data[f]) : data[f],
+              { reason: reasonGiven === undefined ? undefined : reasonGiven, source: 'student form', inTransaction: true });
+            if (r && !r.ok) throw Object.assign(new Error(r.error), { movement: true });
+          }
+        })();
+      } catch (err) {
+        if (err.movement) return { ok: false, error: err.message };
+        throw err;
+      }
       const setClauses = [];
       const params = [];
       for (const f of fields) {
+        if (f === 'current_class_id' || f === 'status') continue; // done above
+        if (f === 'inactive_reason' && statusChanged) continue;   // the movement wrote it
         if (data[f] !== undefined) {
           setClauses.push(`${f} = ?`);
           params.push(data[f] === '' ? null : data[f]);
         }
       }
-      if (setClauses.length === 0) return { ok: true };
+      if (setClauses.length === 0) { project(id); return { ok: true }; }
       params.push(id);
       db.prepare(
         `UPDATE students SET ${setClauses.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
       ).run(...params);
-      if (before && data.current_class_id && Number(before.current_class_id) !== Number(data.current_class_id)) {
-        enrolment.noteCurrentClass(db, id, data.current_class_id);
-      }
       // A pupil marked Inactive has left, and the cloud has to hear about it:
       // the projection withdraws them. An ordinary edit re-projects instead, so
       // a corrected name or a new phone number reaches the parent's app rather
@@ -265,6 +280,24 @@ function registerStudentHandlers(ipcMain, db, userDataPath) {
   ipcMain.handle('students:confirm-classes', (_e, args) => {
     try { return enrolment.confirmCurrentClasses(db, args && args.yearId); }
     catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  // ── Movements: promote / demote / change class / off and on the roll ──
+  // One or many pupils at once. Preview first (read-only), then apply. See
+  // _movement.js — the sheet and the form go through the same code.
+  ipcMain.handle('students:movement-preview', (_e, args) => {
+    try { return movement.planMovement(db, args || {}); }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('students:move', (_e, args) => {
+    try { return movement.applyMovement(db, args || {}, { source: 'status tab' }); }
+    catch (err) { return { ok: false, error: `Nothing was moved: ${err.message}` }; }
+  });
+
+  ipcMain.handle('students:movement-history', (_e, args) => {
+    try { return movement.listMovements(db, args || {}); }
+    catch (err) { return []; }
   });
 }
 

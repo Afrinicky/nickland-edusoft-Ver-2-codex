@@ -19,9 +19,9 @@ before it does.
 """
 import datetime
 
-from . import idgen, media, scope as scope_lib, security
+from . import enrolment, idgen, media, scope as scope_lib, security
 
-STATUSES = ["Active", "Withdrawn", "Graduated", "Suspended", "Transferred"]
+STATUSES = ["Active", "Suspended", "Withdrawn", "Transferred", "Dismissed", "Graduated", "Inactive"]
 
 # The columns an update may touch. A whitelist, not "everything the client
 # sent": `id`, `index_number`, `roll_number` and `admission_year` identify the
@@ -238,6 +238,9 @@ def update(db, actor, student_id, data):
     db.run(f"UPDATE students SET {sets}, updated_at = %s WHERE id = %s",
            tuple(patch.values()) + (datetime.datetime.now(datetime.timezone.utc)
                                     .strftime("%Y-%m-%d %H:%M:%S"), student_id))
+    if "current_class_id" in patch and patch["current_class_id"] != existing["current_class_id"]:
+        enrolment.record_movement(db, actor, student_id, from_class=existing["current_class_id"],
+                                  to_class=patch["current_class_id"])
     security.audit(db, actor, "student", student_id, "update_student",
                    f'{existing["surname"]} {existing["first_name"]}: ' + ", ".join(patch.keys()))
     return {"ok": True}
@@ -261,6 +264,9 @@ def set_status(db, actor, student_id, status, reason=""):
 
     db.run("UPDATE students SET status = %s, inactive_reason = %s WHERE id = %s",
            (status, reason or None, student_id))
+    cls = db.one("SELECT current_class_id FROM students WHERE id = %s", (student_id,))
+    enrolment.record_movement(db, actor, student_id, from_class=(cls or {}).get("current_class_id"),
+                              from_status=student["status"], to_status=status, reason=reason)
     security.audit(db, actor, "student", student_id, "student_status",
                    f'{student["surname"]} {student["first_name"]}: {student["status"]} → {status}'
                    + (f" ({reason})" if reason else ""),

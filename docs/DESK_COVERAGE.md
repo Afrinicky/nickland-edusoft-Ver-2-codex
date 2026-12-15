@@ -13,10 +13,10 @@ than discover.
 
 | | What it is | Answers |
 |---|---|---|
-| **The installed application** | The school's own computer | all 412 |
-| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 385 of 412 (93%) |
-| **Hosted — the installer's own code** | The internet, running host/server.js | 385 of 412 (93%) |
-| **Hosted — the Python service** | The internet, running cloud-python | 108 of 412 (26%) |
+| **The installed application** | The school's own computer | all 415 |
+| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 388 of 415 (93%) |
+| **Hosted — the installer's own code** | The internet, running host/server.js | 388 of 415 (93%) |
+| **Hosted — the Python service** | The internet, running cloud-python | 108 of 415 (26%) |
 
 There are two ways to be hosted and they are not equal. **host/server.js**
 runs the installed application's own handlers on a server — the same code, so
@@ -616,7 +616,7 @@ The school's own computer only.
 
 ## Students
 
-7 of 30 online.
+7 of 33 online.
 
 | Channel | Hosted |
 |---|---|
@@ -640,6 +640,9 @@ The school's own computer only.
 | `students:list-events` | not yet |
 | `students:mark-attendance` | not yet |
 | `students:mark-bulk-attendance` | ✓ online |
+| `students:move` | not yet |
+| `students:movement-history` | not yet |
+| `students:movement-preview` | not yet |
 | `students:promote` | not yet |
 | `students:promote-year` | not yet |
 | `students:promotion-plan` | not yet |
