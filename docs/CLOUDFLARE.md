@@ -89,8 +89,10 @@ against over two seconds across a continent. For Ghana, pick the Neon region
 with the shortest hop — Frankfurt is usually it — and do not change it later,
 because changing it means migrating the data.
 
-Create the project, then copy the **pooled** connection string with
-`?sslmode=require`.
+Create the project, then copy the **direct** connection string (no `-pooler`
+in the host) with `?sslmode=require`. The pooled endpoint is PgBouncer in
+transaction mode, which leaks each school's `search_path` into other
+statements; the service refuses it at boot.
 
 ### 4.2 Cloudflare
 
@@ -106,7 +108,7 @@ without adding a second toolchain to `package.json`.
 Then the secrets. The service refuses to boot without the first two, by design:
 
 ```sh
-npx wrangler@4 secret put DATABASE_URL          # the pooled Neon string
+npx wrangler@4 secret put DATABASE_URL          # the DIRECT Neon string — no -pooler in the host
 npx wrangler@4 secret put PORTAL_SECRET         # openssl rand -hex 32
 npx wrangler@4 secret put LICENCE_SIGNING_KEY   # see below
 npx wrangler@4 secret put PLATFORM_ADMIN_KEY    # optional — see "What the image carries"

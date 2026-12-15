@@ -510,6 +510,38 @@ class PgStore:
         return [{"id": int(r[0]), "type": r[1], "payload": r[2]} for r in rows]
 
 
+def refuse_transaction_pooler(dsn):
+    """Refuse Neon's pooled endpoint, with the reason and the fix.
+
+    Neon's `-pooler` host is PgBouncer in TRANSACTION mode: each statement may
+    run on a different server connection, and a session setting made on one
+    stays on that server connection for whoever gets it next. The school
+    database pins `search_path` per connection (app/school/db.py), so through
+    the pooler that setting leaks into unrelated statements: the platform's
+    own `INSERT INTO schools` resolved inside a school's schema, the sync key
+    was written where the service never looks, and every desktop got 401.
+    Worse, one school's statements could run against another school's schema.
+
+    The service keeps its own connection pool, so it gains nothing from Neon's.
+    The direct endpoint is the same host without `-pooler`.
+    """
+    from urllib.parse import urlsplit
+    try:
+        host = urlsplit(dsn).hostname or ""
+    except Exception:
+        return
+    if "-pooler." in host and os.environ.get("ALLOW_TRANSACTION_POOLER") != "1":
+        raise RuntimeError(
+            "DATABASE_URL points at Neon's pooled endpoint (" + host + "). "
+            "That is PgBouncer in transaction mode, which leaks each school's "
+            "search_path into other statements: school keys are written where "
+            "the service cannot find them and desktops get 401. Use the direct "
+            "endpoint instead - the same string with '-pooler' removed from the "
+            "host: " + host.replace("-pooler.", ".", 1) + ". This service keeps "
+            "its own connection pool and does not need Neon's."
+        )
+
+
 def create_store():
     """Pick the backing store.
 
@@ -523,6 +555,7 @@ def create_store():
     """
     dsn = os.environ.get("DATABASE_URL")
     if dsn:
+        refuse_transaction_pooler(dsn)
         return PgStore(dsn)
     if os.environ.get("ALLOW_MEMORY_STORE") == "1":
         return MemoryStore()

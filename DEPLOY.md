@@ -84,9 +84,7 @@ website are documented in **[`docs/SAAS_PLATFORM.md`](docs/SAAS_PLATFORM.md)**.
 1. Create a project. Any region — pick the one nearest the school; for Ghana
    that is `eu-central-1` (Frankfurt), which is a shorter round trip than
    anything in the US.
-2. Copy the **pooled** connection string, the one whose host contains
-   `-pooler`. The unpooled one runs out of connections as soon as the service
-   scales past one instance.
+2. Copy the **direct** connection string, the one whose host does **not** contain `-pooler` (in Neon's Connect dialog, switch *Connection pooling* off). The pooled one is PgBouncer in transaction mode, which leaks each school's `search_path` into other statements; the service refuses it at boot. It keeps its own connection pool and does not need Neon's.
 3. There is no schema to load. The service applies `cloud-python/schema.sql`
    itself the first time it finds the tables missing, under an advisory lock so
    that two workers booting together do not both run it, and says which it did
@@ -111,7 +109,7 @@ deployment descriptions in step with a third was work for nothing.)
 
 | Variable | | |
 |---|---|---|
-| `DATABASE_URL` | required | the pooled Neon string, with `?sslmode=require` |
+| `DATABASE_URL` | required | the **direct** Neon string (no `-pooler` in the host), with `?sslmode=require` |
 | `PORTAL_SECRET` | required | `openssl rand -hex 32`. Signs staff sessions — **changing it signs everyone out** |
 | `PLATFORM_ADMIN_KEY` | for enrolment | 24 characters or more, or it is treated as unset and the platform routes answer 404 |
 | `PORTAL_BASE_DOMAIN` | for addresses | the domain schools live under; see below |
