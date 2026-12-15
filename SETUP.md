@@ -104,8 +104,9 @@ wrong — the app asks the address it was opened from what it is.
 
 ### C1 · The database
 
-Create a Postgres database (Neon: **New Project**) and copy the **pooled**
-connection string — the one whose host contains `-pooler`. **Choose the region
+Create a Postgres database (Neon: **New Project**) and copy the **direct**
+connection string — the one whose host does **not** contain `-pooler`; the
+service refuses the pooled one, which leaks each school's `search_path`. **Choose the region
 first** and put the service in the same one: measured, a screen takes about
 100ms with the database in the same region and over two seconds across
 continents.
@@ -125,7 +126,7 @@ whole sequence, with the secrets and the DNS, is in
 
 | Variable | | What it is |
 |---|---|---|
-| `DATABASE_URL` | **set it** | The pooled Postgres string, with `?sslmode=require`. Without it the service refuses to start rather than silently losing every school on restart. |
+| `DATABASE_URL` | **set it** | The direct Postgres string (no `-pooler` in the host), with `?sslmode=require`. Without it the service refuses to start rather than silently losing every school on restart. |
 | `PORTAL_SECRET` | generated | Signs staff sessions. Never change it later: every signed-in member of staff is signed out the moment you do. |
 | `PLATFORM_ADMIN_KEY` | generated | **Nickland's own key** — the only credential that can bring a school into existence. Copy it out of the dashboard and keep it apart from the school keys every desktop holds. Under 24 characters it is refused and the platform routes stay off. |
 | `PORTAL_BASE_DOMAIN` | **set it** | The domain the schools live under: `edusoft.gh`. One or several, comma-separated. |

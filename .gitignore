@@ -56,3 +56,7 @@ yarn.lock
 # Temporary
 *.tmp
 .tmp/
+
+# Wrangler's local cache: the Cloudflare account id and email, written
+# whenever wrangler runs from this folder. Not part of the product.
+.wrangler/

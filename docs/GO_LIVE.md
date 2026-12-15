@@ -79,8 +79,7 @@ trip: about 100 ms a screen in-region, over two seconds across a continent.
 **For Ghana, pick Frankfurt.** Changing it later means migrating the data.
 
 1. Create the project.
-2. Copy the **pooled** connection string — the host contains `-pooler`. The
-   unpooled one runs out of connections as soon as anything scales.
+2. Copy the **direct** connection string, the one whose host does **not** contain `-pooler` (in Neon's Connect dialog, switch *Connection pooling* off). The pooled one is PgBouncer in transaction mode, which leaks each school's `search_path` into other statements; the service refuses it at boot. It keeps its own connection pool and does not need Neon's.
 3. Make sure it ends `?sslmode=require`. Neon refuses plain connections and
    the error it gives is not obviously about TLS.
 
