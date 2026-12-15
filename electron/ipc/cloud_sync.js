@@ -174,7 +174,12 @@ module.exports = function registerCloudSyncHandlers(ipcMain, db) {
     if (!security.checkPermission(db, 'settings', 'edit')) return { ok: false, error: 'Access denied.' };
     const map = { enabled: 'cloud_sync_enabled', baseUrl: 'cloud_base_url', apiKey: 'school_api_key', schoolId: 'cloud_school_id' };
     for (const [k, key] of Object.entries(map)) {
-      if (patch[k] !== undefined) setSetting(db, key, patch[k], 'cloud');
+      // Trimmed: these are pasted, very often out of a terminal window, which
+      // pads a copied line with trailing spaces. The cloud compares the key's
+      // hash exactly, so one stray space is a 401 that looks like a wrong key.
+      if (patch[k] !== undefined) {
+        setSetting(db, key, typeof patch[k] === 'string' ? patch[k].trim() : patch[k], 'cloud');
+      }
     }
     const base = getSetting(db, 'cloud_base_url', '');
     if (base && client.insecureBase(base)) {
@@ -244,7 +249,7 @@ module.exports = function registerCloudSyncHandlers(ipcMain, db) {
 
   ipcMain.handle('cloud:test', async () => {
     const base = (getSetting(db, 'cloud_base_url', '') || '').replace(/\/+$/, '');
-    const key = getSetting(db, 'school_api_key', '');
+    const key = (getSetting(db, 'school_api_key', '') || '').trim();
     if (!base || !key) return { ok: false, error: 'Set the cloud URL and school key first.' };
     const res = await httpJson(`${base}/api/v1/sync/ping`, { headers: { 'x-school-key': key } });
     if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) return { ok: true, school: res.json.school || null };
