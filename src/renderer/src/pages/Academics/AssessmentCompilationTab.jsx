@@ -26,6 +26,17 @@ const ordinal = n => {
 const isEditable = col => col && (col.type === 'number' || col.type === 'text');
 const exportLabel = col => (col.subLabel ? `${col.label} ${col.subLabel}` : col.label);
 
+
+// Is this the last term (or semester) of its academic year? A school on
+// three terms promotes in the third; one on two semesters, in the second.
+function isLastPeriodOfYear(terms, term) {
+  if (!term) return false;
+  const last = terms
+    .filter(t => String(t.academic_year_id) === String(term.academic_year_id))
+    .reduce((m, t) => Math.max(m, Number(t.term_number) || 0), 0);
+  return Number(term.term_number) === last && last > 1;
+}
+
 export default function AssessmentCompilationTab() {
   const can = useStore(s => s.can);
   const canView = can('academics', 'view');
@@ -71,7 +82,7 @@ export default function AssessmentCompilationTab() {
       // "Promoted To" to the next class up (still editable). Never overrides a
       // value already saved.
       const selTerm = terms.find(t => String(t.id) === String(termId));
-      const isPromoTermNow = selTerm?.term_number === 3;
+      const isPromoTermNow = isLastPeriodOfYear(terms, selTerm);
       const clsSorted = [...classes].sort((a, b) => (a.level_order || 0) - (b.level_order || 0));
       const ci = clsSorted.findIndex(c => String(c.id) === String(classId));
       const defaultPromo = (ci >= 0 && clsSorted[ci + 1]) ? clsSorted[ci + 1].name : '';
@@ -140,10 +151,11 @@ export default function AssessmentCompilationTab() {
     return rows;
   }, [sheet, inputs]);
 
-  // The third term is the promotion term. Only then do we surface the
-  // "Promoted To" column so teachers can record who moves up.
+  // The year's last period is the promotion term (the third term, or the
+  // second semester). Only then do we surface the "Promoted To" column so
+  // teachers can record who moves up.
   const isPromotionTerm = useMemo(
-    () => terms.find(t => String(t.id) === String(termId))?.term_number === 3,
+    () => isLastPeriodOfYear(terms, terms.find(t => String(t.id) === String(termId))),
     [terms, termId],
   );
 

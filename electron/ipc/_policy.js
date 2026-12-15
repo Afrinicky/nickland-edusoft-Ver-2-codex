@@ -278,6 +278,9 @@ const ALWAYS_ALLOWED = new Set([
   'licence:status', 'licence:refresh', 'licence:activate',
   'settings:get-all', 'settings:get', 'settings:list-classes', 'settings:list-terms',
   'settings:current-term', 'settings:list-subjects', 'settings:get-class-subjects',
+  // The academic calendar as a whole (years and their periods) is the same
+  // facts list-terms already gives everyone; the writes are checked inside.
+  'settings:academic-calendar', 'settings:plan-periods',
   'dashboard:summary', 'dashboard:metrics',
   'app:show-open-dialog', 'app:show-save-dialog',
   'audit:list', 'audit:log',

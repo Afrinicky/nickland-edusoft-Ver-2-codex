@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/index.js';
 import { mediaUrl } from '../lib/media.js';
+import { CALENDAR_CHANGED } from '../lib/calendarEvents.js';
 
 export default function Topbar() {
   const navigate = useNavigate();
@@ -102,10 +103,21 @@ function SessionBadge({ showToast }) {
     } catch (_) {}
   }
 
+  // Re-read whenever the calendar is edited (the settings screen announces
+  // it), when the window comes back to the front, and every five minutes.
+  // Before, it read once at start-up and then only every five minutes, so a
+  // term whose dates had just been corrected still showed "On Vacation".
   useEffect(() => {
     refresh();
-    const id = setInterval(refresh, 5 * 60 * 1000); // re-check every 5 min
-    return () => clearInterval(id);
+    const id = setInterval(refresh, 5 * 60 * 1000);
+    const onChange = () => refresh();
+    window.addEventListener(CALENDAR_CHANGED, onChange);
+    window.addEventListener('focus', onChange);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener(CALENDAR_CHANGED, onChange);
+      window.removeEventListener('focus', onChange);
+    };
   }, []);
 
   // Auto-migrate when configured to do so and a transition is pending.
@@ -153,14 +165,17 @@ function SessionBadge({ showToast }) {
   const inSession = info.status === 'in_session';
   const dot = inSession ? '#16a34a' : '#d97706';
   const bg = inSession ? 'rgba(22,163,74,0.12)' : 'rgba(217,119,6,0.14)';
-  const label = inSession ? 'School in Session' : 'On Vacation';
+  const manual = info.source === 'manual';
+  const label = (inSession ? 'School in Session' : 'On Vacation') + (manual ? ' (set by hand)' : '');
   const sub = inSession
     ? (info.days_to_vacation != null && info.days_to_vacation >= 0 ? `${info.days_to_vacation}d to vacation` : '')
     : (info.days_to_reopen != null && info.days_to_reopen >= 0 ? `Reopens in ${info.days_to_reopen}d` : '');
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <div title={`${label}${info.source === 'manual' ? ' (manual override)' : ''} · time: ${info.time_source}`}
+      <div title={manual
+          ? `Set by hand in Settings → Terms. The term dates say ${info.calendar_status === 'in_session' ? 'school is in session' : 'school is on vacation'}.`
+          : `From the term dates · today ${info.today} · time: ${info.time_source}`}
         style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 999, background: bg, whiteSpace: 'nowrap' }}>
         <span style={{ width: 8, height: 8, borderRadius: 999, background: dot, boxShadow: `0 0 0 3px ${bg}` }} />
         <span style={{ fontSize: 12, fontWeight: 700, color: dot }}>{label}</span>

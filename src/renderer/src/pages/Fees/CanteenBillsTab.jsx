@@ -240,15 +240,20 @@ function SetupModal({ term, onClose, onDone }) {
   const [excludeWeekends, setExcludeWeekends] = useState(true);
   const [holidays, setHolidays] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tStart = (term?.start_date || '').slice(0, 10);
+  const tEnd = (term?.end_date || '').slice(0, 10);
 
   async function save() {
     setBusy(true);
+    setError('');
     const res = await window.api.canteen.setupTermCalendar({
       termId: term.id, startDate: start, endDate: end, excludeWeekends,
       holidays: holidays.filter(h => h.date),
     });
     setBusy(false);
     if (res?.ok) onDone();
+    else setError(res?.error || 'The calendar could not be generated.');
   }
 
   return (
@@ -262,13 +267,19 @@ function SetupModal({ term, onClose, onDone }) {
       <div className="form-row">
         <div className="form-group">
           <label className="label">Start date</label>
-          <input className="input" type="date" value={start} onChange={e => setStart(e.target.value)} />
+          <input className="input" type="date" value={start} min={tStart || undefined} max={tEnd || undefined} onChange={e => setStart(e.target.value)} />
         </div>
         <div className="form-group">
           <label className="label">End date</label>
-          <input className="input" type="date" value={end} onChange={e => setEnd(e.target.value)} />
+          <input className="input" type="date" value={end} min={tStart || undefined} max={tEnd || undefined} onChange={e => setEnd(e.target.value)} />
         </div>
       </div>
+      <div className="form-hint mb-3">
+        {tStart && tEnd
+          ? <>The canteen days stay inside {term.label} ({tStart} – {tEnd}), as set under Settings → Terms.</>
+          : <>{term?.label} has no dates yet — set them under Settings → Terms.</>}
+      </div>
+      {error && <div className="form-error mb-3" role="alert">{error}</div>}
       <label className="row gap-2 mb-3">
         <input type="checkbox" checked={excludeWeekends}
           onChange={e => setExcludeWeekends(e.target.checked)} />
