@@ -1406,10 +1406,12 @@ function createApiServer(db, opts = {}) {
           saveExamMark(db, { studentId: m.student_id, subjectId, termId: term.id, examScore: v });
           n++;
         }
+        // In the same commit as the marks: on its own it was further separate
+        // disk flushes for every save. See POST /assessments in staff_api.js.
+        try { require('./sync/staff_projection').enqueueRostersForStudents(db, marks.map(m => m.student_id)); } catch (_) {}
       });
       tx();
     } catch (e) { return json(res, 400, { ok: false, error: e.message }); }
-    try { require('./sync/staff_projection').enqueueRostersForStudents(db, marks.map(m => m.student_id)); } catch (_) {}
     return json(res, 200, { ok: true, saved: n });
   });
 

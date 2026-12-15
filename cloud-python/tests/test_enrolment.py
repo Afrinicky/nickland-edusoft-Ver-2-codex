@@ -133,6 +133,16 @@ def main():
         "school_id": school_id, "username": admin.get("username"), "password": "wrong"})
     ck("...and a wrong password is refused", r.status_code == 401)
 
+    r = client.post("/api/v1/school/signin", json={
+        "school_id": school_id, "username": admin_email.upper(), "password": admin_password})
+    ck("...and signs in with their email too, as the sign-in box invites",
+       r.status_code == 200 and r.json().get("user", {}).get("username") == admin.get("username"),
+       r.json())
+    r = client.post("/api/v1/school/signin", json={
+        "school_id": school_id, "username": "nobody@example.com", "password": admin_password})
+    ck("...while an email that is no account here is refused like any wrong name",
+       r.status_code == 401)
+
     # ── 3. the school is usable ───────────────────────────────────────────
     # The modules a school opens on its first morning. Read through the office
     # application's own contract, which is what the web, the desktop and the

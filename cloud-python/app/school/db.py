@@ -114,18 +114,24 @@ class SchoolDb:
         cm = pool().connection()
         conn = cm.__enter__()
         try:
-            conn.execute(f'SET search_path TO "{self.schema}"')
-            # And who is writing, for the journal. Session settings rather than
-            # a shared row, because a dozen requests share this pool: a one-row
-            # context table would mean a register entered in Accra being
-            # journalled under the name of whoever was saving a payment in
-            # Kumasi at that moment. Every acquisition rewrites all three, so a
-            # connection cannot carry the last request's identity into the next.
+            # The schema, and who is writing, for the journal. Session
+            # settings rather than a shared row, because a dozen requests share
+            # this pool: a one-row context table would mean a register entered
+            # in Accra being journalled under the name of whoever was saving a
+            # payment in Kumasi at that moment. Every acquisition rewrites all
+            # of them, so a connection cannot carry the last request's identity
+            # into the next.
+            #
+            # One statement, not two: every query pays this, and against a
+            # database across the network each statement is a round trip.
+            # set_config('search_path', ...) is exactly SET search_path.
             conn.execute(
-                "SELECT set_config('edusoft.user_id', %s, false),"
+                "SELECT set_config('search_path', %s, false),"
+                "       set_config('edusoft.user_id', %s, false),"
                 "       set_config('edusoft.device_id', %s, false),"
                 "       set_config('edusoft.source', %s, false)",
-                ("" if self.actor_id is None else str(self.actor_id),
+                (f'"{self.schema}"',
+                 "" if self.actor_id is None else str(self.actor_id),
                  self.device_id or "", self.source or ""))
         except Exception:
             cm.__exit__(None, None, None)

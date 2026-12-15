@@ -4,7 +4,10 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 
-function httpJson(urlStr, { method = 'GET', headers = {}, body } = {}) {
+// `timeout` is in milliseconds. Twenty seconds suits a payment gateway; the
+// cloud sync asks for longer, because a batch of a school's records is real
+// work at the other end and giving up early only means sending it again.
+function httpJson(urlStr, { method = 'GET', headers = {}, body, timeout = 20000 } = {}) {
   return new Promise((resolve) => {
     let u;
     try { u = new URL(urlStr); } catch (e) { return resolve({ status: 0, error: 'bad_url' }); }
@@ -28,7 +31,7 @@ function httpJson(urlStr, { method = 'GET', headers = {}, body } = {}) {
         });
       });
       req.on('error', (e) => resolve({ status: 0, error: e.message }));
-      req.setTimeout(20000, () => { req.destroy(); resolve({ status: 0, error: 'timeout' }); });
+      req.setTimeout(timeout, () => { req.destroy(); resolve({ status: 0, error: 'timeout' }); });
       if (payload) req.write(payload);
       req.end();
     } catch (e) { resolve({ status: 0, error: e.message }); }

@@ -38,7 +38,9 @@ from .billing import usage as usage_lib
 from .billing.repo import money, repo_for
 from .school import db as sdb, security, session as school_session
 
-router = APIRouter(prefix="/api/v1/school/billing")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/school/billing")
 
 
 def _err(code, message, **extra):

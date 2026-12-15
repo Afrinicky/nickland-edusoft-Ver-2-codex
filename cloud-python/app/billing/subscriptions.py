@@ -317,6 +317,36 @@ def set_status(store, repo, school_id, status, actor="platform", reason=""):
     return {"ok": True, "subscription": updated}
 
 
+def extend_trial(store, repo, school_id, until, actor="platform", reason=""):
+    """Move the end of a school's trial to a given date (§13). Audited, always.
+
+    Only a trial: a paying school's period is what it paid for, and moving it
+    is a refund or a credit, not this. The school stays TRIALING on the same
+    plan until the new date, when the billing run moves it on exactly as it
+    would have at the old one.
+    """
+    ends = parse_iso(until)
+    if not ends:
+        return {"ok": False, "status": 400, "error": "Give the new trial end as a date, e.g. 2027-04-02."}
+    if ends <= parse_iso(now_iso()):
+        return {"ok": False, "status": 400, "error": "The new trial end must be in the future."}
+    subscription = current(repo, school_id)
+    if not subscription:
+        return {"ok": False, "status": 404, "error": "This school has no subscription."}
+    if subscription["status"] != TRIALING:
+        return {"ok": False, "status": 409,
+                "error": f'This school is not on a trial (it is {STATUS_LABELS.get(subscription["status"], subscription["status"])}).'}
+    when = ends.replace(microsecond=0).isoformat()
+    previous = subscription.get("trial_ends_at")
+    updated = repo.update("subscriptions", subscription["id"], {
+        "trial_ends_at": when, "current_period_end": when, "updated_at": now_iso()})
+    _record(repo, updated, "trial_extended", TRIALING, TRIALING,
+            f"Trial moved from {previous} to {when}. {reason}".strip(), actor)
+    billing_audit.write(store, "trial_extended", school_id=school_id, actor=actor,
+                        detail=f"{school_id}: trial end {previous} → {when}. {reason}".strip())
+    return {"ok": True, "subscription": updated}
+
+
 # ── What a failed payment does over time ────────────────────────────────────
 def mark_past_due(store, repo, subscription, actor="system", reason=""):
     """A payment failed. Nothing is withheld yet; the clock starts."""

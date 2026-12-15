@@ -106,7 +106,11 @@ export default function Cloud() {
     setBusy('push');
     const r = await window.api.cloud.pushNow();
     setBusy('');
-    showToast(r.ok ? `Sent ${r.pushed} update(s)` : (r.error || 'Sending failed'), r.ok ? 'success' : 'error');
+    const left = r.remaining > 0 ? ` — ${r.remaining} still waiting, send again to continue` : '';
+    const why = r.error === 'timeout'
+      ? 'The online system took too long to answer. Try again in a minute.'
+      : (r.error || 'Sending failed');
+    showToast(r.ok ? `Sent ${r.pushed} update(s)${left}` : why, r.ok ? 'success' : 'error');
     refresh();
   }
 

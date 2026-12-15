@@ -324,6 +324,34 @@ class PgStore:
         rows = self._q("SELECT school_id, name FROM schools ORDER BY name", (), "all") or []
         return [{"school_id": r[0], "name": r[1]} for r in rows]
 
+    def upsert_snapshots(self, sid, recs):
+        """A whole push in one statement batch. psycopg pipelines executemany,
+        so a hundred records cost about one round trip rather than a hundred,
+        which against a database across the network is most of the push."""
+        import json
+        rows = [(sid, r["entity_type"], r["entity_key"], r.get("uuid"), r.get("op", "upsert"),
+                 r.get("version", 1), json.dumps(r.get("payload"))) for r in recs]
+        if not rows:
+            return True
+        sql = """INSERT INTO snapshots (school_id, entity_type, entity_key, uuid, op, version, payload, updated_at)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s, now())
+                 ON CONFLICT (school_id, entity_key) DO UPDATE
+                   SET uuid=EXCLUDED.uuid, op=EXCLUDED.op, version=EXCLUDED.version,
+                       payload=EXCLUDED.payload, updated_at=now()
+                   WHERE snapshots.version <= EXCLUDED.version"""
+
+        def run():
+            with self._pool.connection() as conn:
+                with conn.cursor() as cur:
+                    cur.executemany(sql, rows)
+        try:
+            run()
+        except Exception as exc:
+            if not self._repair_missing_tables(exc):
+                raise
+            run()
+        return True
+
     def upsert_snapshot(self, sid, rec):
         import json
         self._q(

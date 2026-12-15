@@ -43,7 +43,9 @@ from .billing import subscriptions as subs
 from .billing import usage as usage_lib
 from .billing.repo import money, now_iso, repo_for
 
-router = APIRouter(prefix="/api/v1/admin")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/admin")
 
 MIN_PASSWORD = 10          # longer than a school's: this account reaches everything
 SESSION_HOURS = 12
@@ -506,7 +508,8 @@ async def admin_set_subscription(school_id: str, request: Request,
                                  x_platform_key: str = Header(None)):
     """Every subscription act an operator can take, in one route.
 
-    `action` is one of: subscribe, plan, status, cancel, reactivate, price.
+    `action` is one of: subscribe, plan, status, cancel, reactivate, price,
+    extend_trial (with `until`, a date).
     One route rather than six because they are one screen and one permission,
     and because every one of them writes the same audit line — which is easier
     to guarantee when there is one place that writes it.
@@ -536,13 +539,16 @@ async def admin_set_subscription(school_id: str, request: Request,
     elif action == "reactivate":
         result = subs.reactivate(store, repo, school_id, actor=who,
                                  plan_id=body.get("plan_id"))
+    elif action == "extend_trial":
+        result = subs.extend_trial(store, repo, school_id, str(body.get("until") or ""),
+                                   actor=who, reason=reason)
     elif action == "price":
         result = subs.set_price_override(store, repo, school_id,
                                          base=body.get("base_price"),
                                          per_student=body.get("price_per_student"),
                                          actor=who, note=reason)
     else:
-        return _err(400, "An action is subscribe, plan, status, cancel, reactivate or price.")
+        return _err(400, "An action is subscribe, plan, status, cancel, reactivate, price or extend_trial.")
     entitlements.invalidate(school_id)
     return _send(result)
 

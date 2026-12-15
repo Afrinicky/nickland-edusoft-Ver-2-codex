@@ -52,7 +52,9 @@ from .school import (academics, admin, calendar as school_calendar, canteen,
                      security, session, staff, stores, students, timetable)
 from .school_api import Denied, require, _err
 
-router = APIRouter(prefix="/api/v1/desk")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/desk")
 
 
 # ══ the map ═════════════════════════════════════════════════════════════════

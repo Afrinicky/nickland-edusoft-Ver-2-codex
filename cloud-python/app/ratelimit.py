@@ -19,12 +19,15 @@ is this times the worker count — still three orders of magnitude below what a
 password guess needs, and without the operational weight of putting a shared
 counter in Postgres on the login path.
 """
+import threading
 import time
 
 WINDOW_SECONDS = 60
 MAX_PER_WINDOW = 20
 
 _attempts = {}
+# Routes run in worker threads (app/offload.py), so the table is shared.
+_lock = threading.Lock()
 
 
 def client_ip(request):
@@ -58,13 +61,16 @@ def _bump(key, now):
 def limited(request, scope, identifier=None):
     """True when this attempt should be refused. Call once per sign-in attempt."""
     now = time.monotonic()
-    _sweep(now)
-    hit = _bump(f"ip:{scope}:{client_ip(request)}", now)
-    if identifier:
-        hit = _bump(f"id:{scope}:{str(identifier).lower()[:120]}", now) or hit
+    ip = client_ip(request)
+    with _lock:
+        _sweep(now)
+        hit = _bump(f"ip:{scope}:{ip}", now)
+        if identifier:
+            hit = _bump(f"id:{scope}:{str(identifier).lower()[:120]}", now) or hit
     return hit
 
 
 def reset():
     """Tests need a clean slate between cases."""
-    _attempts.clear()
+    with _lock:
+        _attempts.clear()

@@ -28,7 +28,9 @@ from fastapi.responses import JSONResponse
 from . import portals
 from .school import db as sdb, integrations, security, session as school_session
 
-router = APIRouter(prefix="/api/v1/school/integrations")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/school/integrations")
 
 
 def _err(code, message, **extra):
