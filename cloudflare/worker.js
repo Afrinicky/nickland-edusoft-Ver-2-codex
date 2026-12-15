@@ -83,7 +83,19 @@ export class EdusoftCloud extends DurableObject {
           + 'or the Worker\'s Observability tab.',
         { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' } });
     }
-    return this.container.getTcpPort(PORT).fetch(request);
+    try {
+      return await this.container.getTcpPort(PORT).fetch(request);
+    } catch (e) {
+      // The container answered /health and then failed this request — it
+      // stopped in between, or dropped the connection. Uncaught, this is
+      // Cloudflare's bare "error code: 1101", which names neither half.
+      this.healthy = false;
+      return new Response(
+        `The Edusoft service started but could not answer: ${e && e.message ? e.message : e}`
+          + (this.lastExit ? `\nThe container last stopped: ${this.lastExit}` : '')
+          + '\nTry again in a few seconds.',
+        { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' } });
+    }
   }
 
   /** Start the container if it is not running, and do not start it twice.
