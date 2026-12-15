@@ -1907,7 +1907,7 @@ module.exports = function registerOfficeRoutes({ add, db, json, html, can, API, 
   add('POST', `${API}/system/users/:id/password`, async (ctx, req, res, params, body) => {
     if (!gate(ctx, res, 'settings', 'edit')) return undefined;
     const password = String(body.password || '');
-    if (password.length < 6) return bad(res, 'A password must be at least six characters.');
+    if (password.length < 8) return bad(res, 'A password must be at least eight characters.');
     // The availability check stays; the binding is gone, because hashing now
     // goes through ipc/_hashing.js (one cost factor, one place).
     try { require('bcryptjs'); } catch (_) {

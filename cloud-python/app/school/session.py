@@ -161,6 +161,19 @@ def reset_throttle():
 
 
 # ── sign in ─────────────────────────────────────────────────────────────────
+def account_for(db, identifier):
+    """The username an identifier signs in as: a username, or the email on the
+    person's staff record. An email that belongs to more than one account
+    names none of them."""
+    identifier = str(identifier or "").strip()
+    if "@" not in identifier:
+        return identifier
+    rows = db.all(
+        """SELECT u.username FROM users u JOIN staff s ON s.id = u.staff_id
+            WHERE lower(trim(s.email)) = lower(%s) AND u.is_active = 1""", (identifier,))
+    return rows[0]["username"] if len(rows) == 1 else identifier
+
+
 def sign_in(db, username, password, device=None, platform=None, source=None):
     username = str(username or "").strip()
     # Two keys: this source against this account, and the account from
@@ -177,7 +190,7 @@ def sign_in(db, username, password, device=None, platform=None, source=None):
                   u.staff_id, u.must_change_password, u.record_uid,
                   d.name AS designation
              FROM users u LEFT JOIN designations d ON d.id = u.designation_id
-            WHERE lower(u.username) = lower(%s)""", (username,))
+            WHERE lower(u.username) = lower(%s)""", (account_for(db, username),))
 
     if not user or not user["is_active"] or not verify_password(password, user["password_hash"]):
         _record_failure(account_key)

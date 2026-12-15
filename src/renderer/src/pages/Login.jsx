@@ -9,7 +9,7 @@ import { mediaUrl } from '../lib/media.js';
 //   newpass  — an administrator reset this account; choose a password to go on
 //   forgot   — ask for a reset, then wait for it to be approved
 //   claim    — approved: enter the code the approver read out, and a new password
-const MIN_PASSWORD = 6;
+const MIN_PASSWORD = 8;
 
 export default function Login({ onLogin }) {
   const settings = useStore(s => s.settings);
@@ -187,9 +187,9 @@ export default function Login({ onLogin }) {
         {stage === 'signin' && (
           <form onSubmit={handleSubmit} className="auth-form">
             <div className="form-group">
-              <label>Username</label>
+              <label>Username or email</label>
               <input type="text" value={form.username ?? ''} onChange={update('username')}
-                placeholder="Enter your username" autoFocus autoComplete="username" />
+                placeholder="Enter your username or email" autoFocus autoComplete="username" />
             </div>
             <div className="form-group">
               <label>Password</label>

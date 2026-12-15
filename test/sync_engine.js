@@ -820,6 +820,69 @@ console.log('\n── the floor, when receipts look like FE/26/01400 ──');
     leases.receiptSequence('4500-A7F3') === 4500);
 }
 
+// ── one person, one password, one account ───────────────────────────────────
+console.log('\n── a password is the latest one, wherever it was changed ──');
+{
+  const { applyEntry } = require(path.join(ROOT, 'electron/server/sync/apply_entry.js'));
+  const auth = require(path.join(ROOT, 'electron/ipc/auth.js'));
+  const refresh = require(path.join(ROOT, 'electron/licence/refresh.js'));
+  const { setSetting } = require(path.join(ROOT, 'electron/utils/idgen.js'));
+  const pc = makeDb('desktop');
+  const superAdmin = pc.prepare("SELECT id FROM designations WHERE name = 'Super Admin'").get().id;
+  pc.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+              VALUES ('admin', 'h0', 'Administrator', ?, 1)`).run(superAdmin);
+  const acct = pc.prepare("SELECT id, record_uid FROM users WHERE username = 'admin'").get();
+  const hash = () => pc.prepare('SELECT password_hash FROM users WHERE id = ?').get(acct.id).password_hash;
+  const fromCloud = (id, before, after, at) => applyEntry(pc, {
+    entry_uid: id, record_uid: acct.record_uid, table: 'users', op: 'update',
+    before, after, refs: {}, happened_at: at,
+  }, { side: 'desktop', actorId: acct.id });
+
+  pc.prepare("UPDATE users SET password_hash = 'h1' WHERE id = ?").run(acct.id);
+  fromCloud('acct-1', { password_hash: 'h0', last_login: null },
+            { password_hash: 'h0', last_login: '2099-01-02 08:00:00' }, '2099-01-02 08:00:00');
+  ck('a sign-in online never puts back a password changed on this computer', hash() === 'h1', hash());
+  ck('...while what that sign-in did change is taken',
+    pc.prepare('SELECT last_login FROM users WHERE id = ?').get(acct.id).last_login === '2099-01-02 08:00:00');
+  fromCloud('acct-2', { password_hash: 'h0' }, { password_hash: 'h3' }, '2000-01-01 00:00:00');
+  ck('of two password changes, an earlier online one does not replace a later one here',
+    hash() === 'h1', hash());
+  fromCloud('acct-3', { password_hash: 'h0' }, { password_hash: 'h4' }, '2099-02-01 00:00:00');
+  ck('...and a later one does', hash() === 'h4', hash());
+
+  // Signing in by email.
+  pc.prepare(`INSERT INTO staff (surname, first_name, email, role) VALUES ('Mensah', 'Kofi', 'Kofi@AveMaria.test', 'Teacher')`).run();
+  const staffId = pc.prepare("SELECT id FROM staff WHERE email = 'Kofi@AveMaria.test'").get().id;
+  pc.prepare(`INSERT INTO users (username, password_hash, full_name, staff_id, is_active)
+              VALUES ('kofi', 'x', 'Kofi Mensah', ?, 1)`).run(staffId);
+  ck('the email on a staff record signs in as that person', auth.accountFor(pc, ' kofi@avemaria.test ') === 'kofi');
+  ck('...and a username is a username', auth.accountFor(pc, 'kofi') === 'kofi');
+
+  // The administrator the cloud registered, folded into the school's own admin.
+  pc.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+              VALUES ('avemariaschool.ach', 'hc', 'Head', ?, 1)`).run(superAdmin);
+  const reg = pc.prepare("SELECT id, record_uid FROM users WHERE username = 'avemariaschool.ach'").get();
+  pc.prepare(`INSERT INTO user_permission_overrides (user_id, module, can_view) VALUES (?, 'fees', 1)`).run(reg.id);
+  setSetting(pc, 'cloud_administrator_uid', reg.record_uid, 'cloud');
+  refresh.rememberIdentities(pc, [{ email: 'Head@AveMaria.test', username: 'avemariaschool.ach', role: 'school_admin' }]);
+  ck('the administrator\'s online email signs in here too',
+    auth.accountFor(pc, 'head@avemaria.test') === 'avemariaschool.ach');
+  ck('...and nothing is merged while the cloud still names the same account',
+    !!pc.prepare('SELECT 1 FROM users WHERE id = ?').get(reg.id));
+
+  const pendingBefore = journal.pendingCount(pc);
+  refresh.rememberIdentities(pc, [{ email: 'head@avemaria.test', username: 'admin', role: 'school_admin' }]);
+  ck('once the cloud has folded it into "admin", the local copy goes too',
+    !pc.prepare('SELECT 1 FROM users WHERE id = ?').get(reg.id));
+  ck('...what pointed at it points at "admin"',
+    !!pc.prepare("SELECT 1 FROM user_permission_overrides WHERE user_id = ? AND module = 'fees'").get(acct.id));
+  ck('...the email signs in as "admin"', auth.accountFor(pc, 'head@avemaria.test') === 'admin');
+  ck('...the cloud administrator is now "admin"',
+    pc.prepare("SELECT value FROM settings WHERE key = 'cloud_administrator_uid'").get().value === acct.record_uid);
+  ck('...and none of it is sent back up, because the cloud did it first',
+    journal.pendingCount(pc) === pendingBefore, `${pendingBefore} -> ${journal.pendingCount(pc)}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
 

@@ -499,6 +499,45 @@ def main():
     ck("the move is applied rather than refused as a clash between two numberings",
        now_in == classes[1]["record_uid"], now_in)
 
+    # ── a password is the latest one, wherever it was changed ─────────────
+    print("\n── a password is the latest one, wherever it was changed ──")
+    acct_id = db.insert("users", {"username": f"acct{tag}", "password_hash": "h0",
+                                  "full_name": "Ama Owusu", "designation_id": 1, "is_active": 1})
+    acct_uid = db.value("SELECT record_uid FROM users WHERE id = %s", (acct_id,))
+
+    def hash_now():
+        return db.value("SELECT password_hash FROM users WHERE id = %s", (acct_id,))
+
+    changed = entry("users", "update", acct_uid, device=DESK, actor_uid=head_uid,
+                    before={"password_hash": "h0", "full_name": "Ama Owusu"},
+                    after={"password_hash": "h1", "full_name": "Ama Owusu"},
+                    happened_at="2099-01-01 00:00:00")
+    sync_lib.accept(db, [changed], device=DESK)
+    ck("a password changed on a computer is taken online", hash_now() == "h1", hash_now())
+
+    db.run("UPDATE users SET password_hash = 'h2' WHERE id = %s", (acct_id,))
+    signed_in = entry("users", "update", acct_uid, device=DESK, actor_uid=head_uid,
+                      before={"password_hash": "h1", "last_login": None},
+                      after={"password_hash": "h1", "last_login": "2099-01-02 08:00:00"},
+                      happened_at="2099-01-02 08:00:00")
+    sync_lib.accept(db, [signed_in], device=DESK)
+    ck("a sign-in elsewhere never puts back a password changed here", hash_now() == "h2", hash_now())
+    ck("...while what that sign-in did change is taken",
+       db.value("SELECT last_login FROM users WHERE id = %s", (acct_id,)) == "2099-01-02 08:00:00")
+
+    older = entry("users", "update", acct_uid, device=DESK, actor_uid=head_uid,
+                  before={"password_hash": "h1"}, after={"password_hash": "h3"},
+                  happened_at="2000-01-01 00:00:00")
+    sync_lib.accept(db, [older], device=DESK)
+    ck("of two password changes, an earlier one does not replace a later one",
+       hash_now() == "h2", hash_now())
+
+    newer = entry("users", "update", acct_uid, device=DESK, actor_uid=head_uid,
+                  before={"password_hash": "h1"}, after={"password_hash": "h4"},
+                  happened_at="2099-02-01 00:00:00")
+    sync_lib.accept(db, [newer], device=DESK)
+    ck("...and a later one does, from whichever side it came", hash_now() == "h4", hash_now())
+
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
 

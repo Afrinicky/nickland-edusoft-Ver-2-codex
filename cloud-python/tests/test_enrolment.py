@@ -229,6 +229,43 @@ def main():
         ck("...and a token is bound to the school it was issued for",
            crossed.status_code == 200, "a token from school A reached school A, as it should")
 
+    # ── 6b. one person, one account, one email ───────────────────────────
+    from app import identity as identity_lib
+    from app.school import db as sdb_mod, session as session_lib
+    def _get_store():
+        return app.state.store
+    sdb = sdb_mod.SchoolDb(school_id)
+    staff_id = sdb.insert("staff", {"first_name": "Kofi", "surname": "Mensah", "role": "Teacher",
+                                    "email": f"Kofi.{tag}@AveMaria.test"})
+    sdb.insert("users", {"username": f"kofi{tag}", "full_name": "Kofi Mensah",
+                         "password_hash": session_lib.hash_password("kofi-password-1"),
+                         "staff_id": staff_id, "is_active": 1})
+    r = client.post("/api/v1/school/signin", json={
+        "school_id": school_id, "username": f"kofi.{tag}@avemaria.test", "password": "kofi-password-1"})
+    ck("a member of staff signs in with the email on their staff record",
+       r.status_code == 200 and r.json().get("user", {}).get("username") == f"kofi{tag}", r.json())
+
+    desig = sdb.value("SELECT id FROM designations WHERE name = 'Super Admin'")
+    sdb.insert("users", {"username": "admin", "full_name": "Administrator",
+                         "password_hash": session_lib.hash_password("desktop-password-1"),
+                         "designation_id": desig, "is_active": 1})
+    merged = identity_lib.merge_accounts(_get_store(), school_id, admin.get("username"), "admin")
+    ck("the registered administrator is folded into the school's own 'admin'",
+       merged.get("ok") and merged.get("kept") == "admin", merged)
+    ck("...and the one that went is gone",
+       sdb.value("SELECT COUNT(*) FROM users WHERE username = %s", (admin.get("username"),)) == 0)
+    r = client.post("/api/v1/school/signin", json={
+        "school_id": school_id, "username": admin_email, "password": "desktop-password-1"})
+    ck("...and the email now signs in as 'admin'",
+       r.status_code == 200 and r.json().get("user", {}).get("username") == "admin", r.json())
+    r = client.post("/api/v1/school/signin", json={
+        "school_id": school_id, "username": "ADMIN", "password": "desktop-password-1"})
+    ck("...as does the username, in any case", r.status_code == 200)
+    ck("merging an account into itself is refused",
+       not identity_lib.merge_accounts(_get_store(), school_id, "admin", "ADMIN").get("ok"))
+    ck("...and so is merging into an account that is not online yet",
+       not identity_lib.merge_accounts(_get_store(), school_id, f"kofi{tag}", "nobody").get("ok"))
+
     # ── 7. the other way in stays shut ────────────────────────────────────
     r = client.post("/api/v1/public/register", json={
         "school_name": f"Self Made {tag}", "full_name": "Nobody",

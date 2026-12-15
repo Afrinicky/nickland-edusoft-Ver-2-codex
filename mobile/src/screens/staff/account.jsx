@@ -26,7 +26,7 @@ import { colors, palette, gradients, spacing, radius, shadow, type } from '../..
 import { Gradient } from '../../ui';
 
 export default function Account() {
-  const { profile, host, mode, token, signOut, forgetConnection } = useAuth();
+  const { profile, host, mode, token, signIn, signOut, forgetConnection } = useAuth();
   const brand = useBranding();
   const [signingOut, setSigningOut] = useState(false);
   const params = useLocalSearchParams();
@@ -50,11 +50,19 @@ export default function Account() {
   async function savePassword() {
     setPwError(null);
     if (!pw.current) { setPwError('Enter your current password.'); return; }
-    if (pw.next.length < 6) { setPwError('New password must be at least 6 characters.'); return; }
+    // The online school asks for eight, and says so here rather than after
+    // the request has gone.
+    const min = 8;
+    if (pw.next.length < min) { setPwError(`New password must be at least ${min} characters.`); return; }
     if (pw.next !== pw.confirm) { setPwError('The two new passwords do not match.'); return; }
     setPwBusy(true);
     try {
-      await api.changePassword(token, { currentPassword: pw.current, newPassword: pw.next });
+      const res = await api.changePassword(token, { currentPassword: pw.current, newPassword: pw.next });
+      // Online, the change signs every old session out and hands back a new
+      // one; keep it, or the next screen would find this one gone.
+      if (res && res.token) {
+        await signIn(res.token, { ...profile, must_change_password: false });
+      }
       setPw({ current: '', next: '', confirm: '' });
       setPwDone(online
         ? 'Password changed. It works here straight away and reaches the school at the next sync.'
@@ -203,7 +211,7 @@ export default function Account() {
         <Field label="Current password" value={pw.current} onChangeText={v => setP('current', v)}
           secureTextEntry icon="lock" placeholder="The one you signed in with" />
         <Field label="New password" value={pw.next} onChangeText={v => setP('next', v)}
-          secureTextEntry icon="lock" placeholder="At least 6 characters" />
+          secureTextEntry icon="lock" placeholder="At least 8 characters" />
         <Field label="Confirm new password" value={pw.confirm} onChangeText={v => setP('confirm', v)}
           secureTextEntry icon="lock" placeholder="Type it again" />
         <Flash error={pwError} success={pwDone} onClear={() => setPwDone(null)} style={{ marginBottom: 0 }} />

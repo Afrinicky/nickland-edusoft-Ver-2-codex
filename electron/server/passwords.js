@@ -22,7 +22,7 @@ let _bcrypt = null;
 function bcrypt() { return _bcrypt || (_bcrypt = require('bcryptjs')); }
 
 const CLAIM_TTL_HOURS = 24;
-const MIN_PASSWORD = 6;
+const MIN_PASSWORD = 8;
 const SOURCES = ['desktop', 'mobile', 'web'];
 
 function hashClaim(code) {
