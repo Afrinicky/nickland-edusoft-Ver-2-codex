@@ -22,6 +22,52 @@ function conflictCount(db) {
   } catch (_) { return 0; }
 }
 
+// "Send now": everything waiting, not one batch of it.
+//
+// It used to send one batch of the phone app's summaries and stop — and never
+// touched the school's own records (the journal), which is the number the
+// screen shows as waiting. So pressing it could not make that number go down.
+// It now sends the summaries, runs one full journal cycle, and then keeps
+// handing the journal up a batch at a time until nothing is left, the cloud
+// refuses, or five minutes have passed. Whatever is left goes with the next
+// press or the scheduler, as before.
+const SEND_BUDGET_MS = 5 * 60 * 1000;
+
+async function sendEverything(db) {
+  const started = Date.now();
+  const inTime = () => Date.now() - started < SEND_BUDGET_MS;
+  const engine = require('../server/sync/engine');
+  const remaining = () => { try { return engine.status(db).pending_upload; } catch (_) { return null; } };
+  let sent = 0;
+
+  for (;;) {
+    const r = await client.push(db);
+    if (!r.ok) return { ...r, pushed: sent, remaining: remaining() };
+    sent += r.pushed || 0;
+    if (!r.pushed || !inTime()) break;
+  }
+
+  const cycle = await client.journal(db);
+  const up = cycle && cycle.upload;
+  if (!up || !up.ok) {
+    return { ok: false, error: (up && up.error) || (cycle && cycle.error) || 'journal_failed',
+             pushed: sent, remaining: remaining() };
+  }
+  sent += up.pushed || 0;
+  let pending = up.pending;
+
+  while (pending > 0 && inTime()) {
+    const u = await client.uploadJournal(db);
+    if (!u.ok) return { ok: false, error: u.error, pushed: sent, remaining: remaining() };
+    sent += u.pushed || 0;
+    // Nothing taken this round — the cloud is still working through what it
+    // has. Stop rather than send the same batch again straight away.
+    if (!u.pushed) break;
+    pending = u.pending;
+  }
+  return { ok: true, pushed: sent, remaining: remaining() };
+}
+
 function startScheduler(db) {
   if (timer) return;
   const tick = async () => {
@@ -257,7 +303,7 @@ module.exports = function registerCloudSyncHandlers(ipcMain, db) {
     // An explicit push is also the operator's "try again": clear any backoff and
     // un-park records that gave up, so a fixed cause takes effect immediately.
     outbox.retryAll(db);
-    return await client.push(db);
+    return await sendEverything(db);
   });
 
   ipcMain.handle('cloud:pull-now', async () => {

@@ -29,7 +29,9 @@ from .billing import settings as platform_settings
 from .billing import subscriptions as subs
 from .billing.repo import repo_for
 
-router = APIRouter(prefix="/api/v1/public")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/public")
 
 
 def _err(code, message, **extra):

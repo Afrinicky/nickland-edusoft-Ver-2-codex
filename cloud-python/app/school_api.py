@@ -37,7 +37,9 @@ from .school import (academics, admin, calendar as school_calendar, canteen,
                      staff, stores, students, timetable, uploads)
 from .school import media
 
-router = APIRouter(prefix="/api/v1/school")
+from . import offload  # noqa: E402  (async routes run off the event loop)
+
+router = offload.Router(prefix="/api/v1/school")
 
 
 def _err(code, message, **extra):
@@ -276,6 +278,24 @@ async def branding(school_id: str = ""):
     }
 
 
+def _username_for_email(request, school_id, email):
+    """The account an administrator's email signs in as at this school, from
+    the platform's directory — the same one /api/v1/activate reads. None when
+    the email is not an account here; the sign-in then fails as any wrong
+    username does, without saying which part was wrong."""
+    store = _store_of(request)
+    if store is None:
+        return None
+    try:
+        from .billing.repo import repo_for
+        from .identity import norm_email
+        row = repo_for(store).find_one(
+            "platform_identities", {"email": norm_email(email), "school_id": school_id})
+        return (row or {}).get("username") or None
+    except Exception:
+        return None
+
+
 @router.post("/signin")
 async def signin(request: Request):
     body = await _json(request)
@@ -298,7 +318,14 @@ async def signin(request: Request):
     except ValueError:
         return _err(400, "Which school?")
 
-    result = session.sign_in(db, body.get("username"), body.get("password"),
+    # The sign-in box says "username, phone or email", and the administrator
+    # was enrolled with an email and given a username derived from it. The
+    # email used to be matched against usernames only, so it never signed in.
+    username = str(body.get("username") or "").strip()
+    if "@" in username:
+        username = _username_for_email(request, school_id, username) or username
+
+    result = session.sign_in(db, username, body.get("password"),
                              device=body.get("device"),
                              platform=body.get("platform") or "online",
                              source=ratelimit.client_ip(request))

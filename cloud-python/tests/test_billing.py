@@ -231,6 +231,21 @@ def main():
     ck("a second subscription for the same school is refused",
        not again["ok"] and again["status"] == 409, again)
 
+    later = repo_lib.shift(repo_lib.now_iso(), 90)
+    extended = subs.extend_trial(store, repo, "ave-maria", later, actor="test", reason="end of term")
+    ck("a trial can be extended to a later date",
+       extended["ok"] and repo_lib.parse_iso(extended["subscription"]["trial_ends_at"])
+       == repo_lib.parse_iso(later), extended)
+    ck("...and stays a trial, on the same plan",
+       subs.current(repo, "ave-maria")["status"] == subs.TRIALING
+       and subs.current(repo, "ave-maria")["plan_id"] == "max")
+    ck("...and the move is in the subscription's own history",
+       any(e["event"] == "trial_extended" for e in subs.events(repo, "ave-maria")))
+    ck("a date in the past is refused",
+       not subs.extend_trial(store, repo, "ave-maria", repo_lib.shift(repo_lib.now_iso(), -1))["ok"])
+    ck("...and so is a school with no subscription",
+       subs.extend_trial(store, repo, "nowhere", later)["status"] == 404)
+
     subscription = subs.current(repo, "ave-maria")
     repo.update("subscriptions", subscription["id"],
                 {"trial_ends_at": repo_lib.shift(repo_lib.now_iso(), -1)})

@@ -23,13 +23,25 @@ function issueToken(db, subjectType, subjectId, { deviceName, platform } = {}) {
 }
 
 // Returns { subject_type, subject_id, token_id } or null.
+// SQLite's datetime('now'): 'YYYY-MM-DD HH:MM:SS', UTC.
+function recentlyUsed(lastUsed) {
+  if (!lastUsed) return false;
+  const t = Date.parse(String(lastUsed).replace(' ', 'T') + 'Z');
+  return Number.isFinite(t) && Date.now() - t < 60 * 1000;
+}
+
 function verifyToken(db, rawToken) {
   if (!rawToken) return null;
   const hash = sha256(rawToken);
   const row = db.prepare('SELECT * FROM api_tokens WHERE token_hash = ?').get(hash);
   if (!row || row.revoked) return null;
   if (row.expires_at && row.expires_at < new Date().toISOString()) return null;
-  try { db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id); } catch (_) {}
+  // "Last used" to the minute is all the devices screen needs. Written on
+  // every request it was a commit forced to disk per request, which a dozen
+  // phones on the school Wi-Fi turn into a disk that never rests.
+  if (!recentlyUsed(row.last_used_at)) {
+    try { db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id); } catch (_) {}
+  }
   return { subject_type: row.subject_type, subject_id: row.subject_id, token_id: row.id };
 }
 

@@ -18,6 +18,7 @@ from . import billing
 from . import billing_api
 from . import integrations_api
 from . import office
+from . import offload
 from . import school_api
 from . import desk_api
 from . import portal_auth as pauth
@@ -195,6 +196,9 @@ def create_app(store=None) -> FastAPI:
     licence_lib.require_key()
 
     app = FastAPI(title="Nickland Edusoft Cloud", docs_url=None, redoc_url=None)
+    # Before any route is declared: see app/offload.py. Without it one request
+    # waiting on the database held up every other request.
+    offload.install(app)
     # Wildcard origins are correct here and not the hole they look like: every
     # authenticated call carries a Bearer token, nothing is authorised by a
     # cookie, and Starlette refuses `allow_credentials` alongside a wildcard.
@@ -1144,13 +1148,15 @@ def create_app(store=None) -> FastAPI:
     async def push(request: Request, x_school_key: str = Header(None)):
         school = require_school(x_school_key)
         body = await _json(request)
-        accepted = []
-        for r in (body.get("records") or []):
-            if not r or not r.get("entity_type") or not r.get("entity_key"):
-                continue
-            S().upsert_snapshot(school["school_id"], r)
-            if r.get("uuid"):
-                accepted.append(r["uuid"])
+        records = [r for r in (body.get("records") or [])
+                   if r and r.get("entity_type") and r.get("entity_key")]
+        store = S()
+        if hasattr(store, "upsert_snapshots"):
+            store.upsert_snapshots(school["school_id"], records)
+        else:
+            for r in records:
+                store.upsert_snapshot(school["school_id"], r)
+        accepted = [r["uuid"] for r in records if r.get("uuid")]
         return {"ok": True, "accepted": accepted}
 
     @app.get("/api/v1/sync/pull")

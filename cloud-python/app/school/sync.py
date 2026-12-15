@@ -29,6 +29,8 @@ Four things it will not do, each of which would be a silent data loss:
     morning.
 """
 import json
+import os
+import time
 
 # SYNCED, FINANCIAL and the authority map all come from the generated twin of
 # electron/db/sync_tables.js and electron/db/authority.js. Generated rather
@@ -44,6 +46,14 @@ NEVER_COPIED = frozenset({"id", "record_uid"})
 
 PULL_PAGE = 500
 MAX_ATTEMPTS = 25
+
+# How long one push may spend applying entries before it answers. Whatever is
+# not reached stays in the inbox, is reported as deferred, and the desktop
+# sends it again — exactly what happens to an entry waiting on a dependency.
+# Without a limit a push did the whole inbox, one database round trip after
+# another, and ran far past the desktop's patience: it gave up, kept every
+# entry, and the backlog never moved.
+DRAIN_SECONDS = float(os.environ.get("SYNC_DRAIN_SECONDS") or 20)
 
 _columns_cache = {}
 _fk_cache = {}
@@ -449,13 +459,15 @@ def accept(db, entries, synced=None, device=None):
         return {"ok": True, "accepted": [], "deferred": [], "applied": {}}
 
     with db.tx() as tx:
-        for e in entries:
-            tx.run("""
+        # executemany: psycopg sends the whole batch in one pipeline rather
+        # than one round trip per entry.
+        with tx.conn.cursor() as cur:
+            cur.executemany("""
                 INSERT INTO sync_inbox (entry_uid, record_uid, table_name, op, payload_json, happened_at)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (entry_uid) DO NOTHING
-            """, (e["entry_uid"], e.get("record_uid"), e.get("table"), e.get("op"),
-                  json.dumps(e), e.get("happened_at")))
+            """, [(e["entry_uid"], e.get("record_uid"), e.get("table"), e.get("op"),
+                   json.dumps(e), e.get("happened_at")) for e in entries])
         if device:
             tx.run("""
                 INSERT INTO sync_devices (device_id, last_push_at)
@@ -465,10 +477,13 @@ def accept(db, entries, synced=None, device=None):
 
     report = drain(db, synced, as_device=device)
 
+    # Whatever is still in the inbox was not taken. One query for the batch.
+    waiting = {r["entry_uid"] for r in db.all(
+        "SELECT entry_uid FROM sync_inbox WHERE entry_uid = ANY(%s)",
+        ([e["entry_uid"] for e in entries],))}
     accepted, deferred = [], []
     for e in entries:
-        row = db.one("SELECT attempts FROM sync_inbox WHERE entry_uid = %s", (e["entry_uid"],))
-        (deferred if row else accepted).append(e["entry_uid"])
+        (deferred if e["entry_uid"] in waiting else accepted).append(e["entry_uid"])
     return {"ok": True, "accepted": accepted, "deferred": deferred, "applied": report}
 
 
@@ -483,12 +498,19 @@ def drain(db, synced=None, as_device=None, passes=5):
     report = {"applied": 0, "noop": 0, "conflict": 0, "deferred": 0, "refused": 0,
               "parked": 0, "passes": 0}
 
+    deadline = time.monotonic() + DRAIN_SECONDS
+    out_of_time = False
     for attempt in range(passes):
         report["passes"] = attempt + 1
+        # Entries never tried before come first, then those already waiting
+        # on something. A waiting entry going behind the new ones is what a
+        # pass does to it anyway — it is skipped and the rest go on — and
+        # putting it first let a backlog of them use up the push's time, so
+        # nothing new was ever reached.
         rows = db.all("""
             SELECT entry_uid, payload_json FROM sync_inbox
              WHERE attempts < %s
-             ORDER BY happened_at IS NULL, happened_at ASC, received_at ASC
+             ORDER BY attempts > 0, happened_at IS NULL, happened_at ASC, received_at ASC
              LIMIT 2000
         """, (MAX_ATTEMPTS,))
         if not rows:
@@ -496,6 +518,9 @@ def drain(db, synced=None, as_device=None, passes=5):
 
         settled = 0
         for row in rows:
+            if time.monotonic() > deadline:
+                out_of_time = True
+                break
             try:
                 entry = json.loads(row["payload_json"])
             except Exception:
@@ -510,31 +535,42 @@ def drain(db, synced=None, as_device=None, passes=5):
             # exactly its own writes and to nothing else. SET LOCAL is per
             # transaction and cannot leak to the next request on this pooled
             # connection, which a shared context row could and would.
+            counted = False
             try:
                 with db.tx() as tx:
                     _attribute(tx, entry, as_device)
                     result = apply_entry(tx, entry, synced, side="cloud")
                     if result["status"] != "deferred":
                         tx.run("DELETE FROM sync_inbox WHERE entry_uid = %s", (entry["entry_uid"],))
+                    else:
+                        # On the connection already open, rather than a second
+                        # one: a deferral is common and each connection costs
+                        # round trips.
+                        tx.run(_DEFER_SQL, (str(result.get("reason") or "")[:300], entry["entry_uid"]))
+                        counted = True
             except Exception as exc:        # pragma: no cover - defensive
+                counted = False             # rolled back with everything else
                 result = {"status": "deferred", "reason": f"error:{exc}"[:280]}
 
             if result["status"] == "deferred":
-                db.run("""UPDATE sync_inbox SET attempts = attempts + 1, last_status = 'deferred',
-                                 last_reason = %s WHERE entry_uid = %s""",
-                       (str(result.get("reason") or "")[:300], entry["entry_uid"]))
+                if not counted:
+                    db.run(_DEFER_SQL, (str(result.get("reason") or "")[:300], entry["entry_uid"]))
                 continue
             report[result["status"]] = report.get(result["status"], 0) + 1
             settled += 1
 
-        if not settled:
-            break                 # nothing moved; another pass cannot help
+        if not settled or out_of_time:
+            break                 # nothing moved, or out of time for this push
 
     report["deferred"] = db.value(
         "SELECT COUNT(*) FROM sync_inbox WHERE attempts < %s", (MAX_ATTEMPTS,), 0)
     report["parked"] = db.value(
         "SELECT COUNT(*) FROM sync_inbox WHERE attempts >= %s", (MAX_ATTEMPTS,), 0)
     return report
+
+
+_DEFER_SQL = """UPDATE sync_inbox SET attempts = attempts + 1, last_status = 'deferred',
+                       last_reason = %s WHERE entry_uid = %s"""
 
 
 def _attribute(tx, entry, as_device):
@@ -547,10 +583,12 @@ def _attribute(tx, entry, as_device):
     """
     device = entry.get("device_id") or as_device
     actor = _id_of(tx, "users", entry.get("actor_uid")) if entry.get("actor_uid") else None
-    tx.run("SELECT set_config('edusoft.device_id', %s, true)", (device or "",))
-    tx.run("SELECT set_config('edusoft.user_id', %s, true)", ("" if actor is None else str(actor),))
-    tx.run("SELECT set_config('edusoft.txn_id', %s, true)", (entry.get("txn_id") or "",))
-    tx.run("SELECT set_config('edusoft.source', %s, true)", ("sync",))
+    # One statement, not four: each is a round trip to the database.
+    tx.run("SELECT set_config('edusoft.device_id', %s, true),"
+           "       set_config('edusoft.user_id', %s, true),"
+           "       set_config('edusoft.txn_id', %s, true),"
+           "       set_config('edusoft.source', %s, true)",
+           (device or "", "" if actor is None else str(actor), entry.get("txn_id") or "", "sync"))
 
 
 # ── serving a pull ──────────────────────────────────────────────────────────

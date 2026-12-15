@@ -388,17 +388,23 @@ function registerStaffRoutes({ add, db, json, html, can, API, getSetting, media,
           touched.add(sid);
           saved++;
         }
+
+        // Recompute the weighted class score so the report card and the score
+        // sheet agree the moment this returns — the desktop does the same.
+        //
+        // Inside the transaction, with the projection. Outside it, every pupil
+        // was two separate commits, each one forced to disk: a class of forty
+        // was eighty disk flushes per save, and ten teachers saving at once
+        // kept the office PC's disk at full stretch until the whole computer
+        // stopped responding. One save is now one commit.
+        try {
+          const { recomputeClassScore, readWeights } = require('../ipc/scores');
+          const w = readWeights(db);
+          for (const sid of touched) recomputeClassScore(db, classId, subjectId, term.id, sid, w);
+        } catch (_) {}
+        reproject(p => p.enqueueClassRoster(db, classId));
       })();
     } catch (e) { return bad(res, e.message); }
-
-    // Recompute the weighted class score so the report card and the score
-    // sheet agree the moment this returns — the desktop does the same.
-    try {
-      const { recomputeClassScore, readWeights } = require('../ipc/scores');
-      const w = readWeights(db);
-      for (const sid of touched) recomputeClassScore(db, classId, subjectId, term.id, sid, w);
-    } catch (_) {}
-    reproject(p => p.enqueueClassRoster(db, classId));
     return json(res, 200, { ok: true, saved });
   });
 

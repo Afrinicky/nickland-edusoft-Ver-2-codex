@@ -33,6 +33,12 @@ function config(db) {
 // agreeing with the service — see cloud-python/app/store.py.
 const PULL_PAGE = 500;
 
+// How long a sync request may take before it is abandoned. A push is applied
+// record by record at the other end, so it is given much longer than the
+// twenty seconds a gateway call gets. Too short, and every push "fails" while
+// the cloud is still working on it, and the same records go up again forever.
+const SYNC_TIMEOUT_MS = 120000;
+
 function retentionDays(db) {
   return Math.max(1, parseInt(getSetting(db, 'cloud_outbox_retention_days', '14'), 10) || 14);
 }
@@ -77,6 +83,7 @@ async function push(db) {
     method: 'POST',
     headers: { 'x-school-key': c.key },
     body: { school_id: c.schoolId, records },
+    timeout: SYNC_TIMEOUT_MS,
   });
   if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) {
     // Mark accepted (by uuid) synced; fall back to all in the batch on a bare ok.
@@ -120,6 +127,7 @@ async function pull(db) {
   for (; rounds < PULL_ROUNDS; rounds++) {
     const res = await httpJson(`${c.base}/api/v1/sync/pull?since=${encodeURIComponent(cursor)}`, {
       headers: { 'x-school-key': c.key },
+      timeout: SYNC_TIMEOUT_MS,
     });
     if (!(res.status >= 200 && res.status < 300 && res.json && res.json.ok)) {
       // A round that fails after earlier rounds succeeded is not a failed pull:
@@ -230,6 +238,7 @@ function transport(db) {
     post: async (entries) => {
       const res = await httpJson(`${c.base}/api/v1/sync/journal`, {
         method: 'POST', headers: { 'x-school-key': key }, body: { entries },
+        timeout: SYNC_TIMEOUT_MS,
       });
       if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) return res.json;
       return { ok: false, error: (res.json && res.json.error) || res.error || `http_${res.status}` };
@@ -237,7 +246,7 @@ function transport(db) {
     get: async (since) => {
       const res = await httpJson(
         `${c.base}/api/v1/sync/journal?since=${encodeURIComponent(since)}`,
-        { headers: { 'x-school-key': key } });
+        { headers: { 'x-school-key': key }, timeout: SYNC_TIMEOUT_MS });
       if (res.status >= 200 && res.status < 300 && res.json && res.json.ok) return res.json;
       return { ok: false, error: (res.json && res.json.error) || res.error || `http_${res.status}` };
     },
@@ -286,6 +295,19 @@ async function ensureLeases(db) {
     }
   }
   return out;
+}
+
+/** Hand the next batch of this school's journal to the cloud, and nothing
+ *  else. What "Send now" repeats until the backlog is gone. */
+async function uploadJournal(db) {
+  const blocked = blockedReason(db);
+  if (blocked) return { ok: false, error: blocked };
+  if (!credential(db)) return { ok: false, error: 'not_activated' };
+  try {
+    return await engine.upload(db, transport(db).post);
+  } catch (e) {
+    return { ok: false, error: 'journal_failed', detail: String((e && e.message) || e) };
+  }
 }
 
 /** One journal cycle against the cloud. Never throws; safe on a timer. */
@@ -363,5 +385,5 @@ async function syncOnce(db) {
 module.exports = {
   config, configured, blockedReason, insecureBase,
   push, pull, applyChange, syncOnce,
-  credential, transport, journal, ensureLeases,
+  credential, transport, journal, uploadJournal, ensureLeases,
 };

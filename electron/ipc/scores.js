@@ -379,13 +379,18 @@ function registerScoresHandlers(ipcMain, db) {
     // The column names the class and subject this mark belongs to.
     const target = db.prepare('SELECT class_group_id, subject_id FROM assessment_columns WHERE id = ?').get(columnId);
     if (target && !mayWriteMark(db, studentId, target.subject_id)) return DENIED_MARK;
-    db.prepare(`
-      INSERT INTO assessment_scores (assessment_column_id, student_id, marks)
-      VALUES (?, ?, ?)
-      ON CONFLICT (assessment_column_id, student_id) DO UPDATE SET marks = excluded.marks
-    `).run(columnId, studentId, marks || 0);
-    const col = db.prepare('SELECT class_group_id, subject_id, term_id FROM assessment_columns WHERE id = ?').get(columnId);
-    if (col) recomputeClassScore(db, col.class_group_id, col.subject_id, col.term_id, studentId, getWeights());
+    // One commit for the mark and the recomputed totals. Separately they were
+    // three writes each forced to disk, for every cell typed — and from /desk
+    // that is every teacher on the school's network typing at once.
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO assessment_scores (assessment_column_id, student_id, marks)
+        VALUES (?, ?, ?)
+        ON CONFLICT (assessment_column_id, student_id) DO UPDATE SET marks = excluded.marks
+      `).run(columnId, studentId, marks || 0);
+      const col = db.prepare('SELECT class_group_id, subject_id, term_id FROM assessment_columns WHERE id = ?').get(columnId);
+      if (col) recomputeClassScore(db, col.class_group_id, col.subject_id, col.term_id, studentId, getWeights());
+    })();
     return { ok: true };
   });
 
@@ -427,7 +432,8 @@ function registerScoresHandlers(ipcMain, db) {
     return { subjects, students: rows, exam_weight: examWeight };
   });
 
-  ipcMain.handle('scores:save-exam-mark', (_e, args) => saveExamMark(db, args));
+  // In one transaction, for the same reason as save-assessment-mark above.
+  ipcMain.handle('scores:save-exam-mark', (_e, args) => db.transaction(() => saveExamMark(db, args))());
 
 
 

@@ -78,6 +78,16 @@ function deviceId(db, { kind = 'desktop', label = null } = {}) {
  */
 function stamp(db, { userId = null, source = null, txnId = null, device = null } = {}) {
   try {
+    const dev = device === false ? null : (device || deviceId(db));
+    const uid = userId == null ? null : Number(userId);
+    // Already saying exactly this: leave it. Every request over the school's
+    // network stamps, and an unchanged write is still a commit forced to disk —
+    // one per request, for nothing, on the machine everybody is waiting on.
+    const now = db.prepare('SELECT device_id, user_id, txn_id, source FROM sync_context WHERE id = 1').get();
+    if (now && now.device_id === dev && now.user_id === uid
+        && now.txn_id === (txnId == null ? null : txnId) && now.source === (source == null ? null : source)) {
+      return true;
+    }
     db.prepare(`
       INSERT INTO sync_context (id, device_id, user_id, txn_id, source)
       VALUES (1, ?, ?, ?, ?)
@@ -86,8 +96,7 @@ function stamp(db, { userId = null, source = null, txnId = null, device = null }
         user_id   = excluded.user_id,
         txn_id    = excluded.txn_id,
         source    = excluded.source
-    `).run(device === false ? null : (device || deviceId(db)),
-           userId == null ? null : Number(userId), txnId, source);
+    `).run(dev, uid, txnId, source);
     return true;
   } catch (_) { return false; }
 }
