@@ -1,4 +1,5 @@
 // Students IPC handlers — all student CRUD and bulk operations.
+const enrolment = require('./_enrolment');
 const fs = require('fs');
 const path = require('path');
 // ExcelJS is required lazily inside the two import/export helpers so this module
@@ -115,6 +116,11 @@ function registerStudentHandlers(ipcMain, db, userDataPath) {
           if (dup) return { ok: false, error: `Index number "${idx}" is already used by another student.` };
         }
       }
+      // Did the class actually change? A form posts every field, class
+      // included, so only a real change is a new class for this year.
+      const before = data.current_class_id !== undefined
+        ? db.prepare('SELECT current_class_id FROM students WHERE id = ?').get(id)
+        : null;
       const setClauses = [];
       const params = [];
       for (const f of fields) {
@@ -128,6 +134,9 @@ function registerStudentHandlers(ipcMain, db, userDataPath) {
       db.prepare(
         `UPDATE students SET ${setClauses.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
       ).run(...params);
+      if (before && data.current_class_id && Number(before.current_class_id) !== Number(data.current_class_id)) {
+        enrolment.noteCurrentClass(db, id, data.current_class_id);
+      }
       // A pupil marked Inactive has left, and the cloud has to hear about it:
       // the projection withdraws them. An ordinary edit re-projects instead, so
       // a corrected name or a new phone number reaches the parent's app rather
@@ -206,12 +215,56 @@ function registerStudentHandlers(ipcMain, db, userDataPath) {
 
   // Promote students en masse
   ipcMain.handle('students:promote', (_e, mappings) => {
+    // A move into the current academic year: the class being left is the
+    // pupil's class in the year before it (recorded only if nothing is), and
+    // the new class is this year's. Without that the pupil vanished from the
+    // previous year's rolls.
     const stmt = db.prepare('UPDATE students SET current_class_id = ? WHERE id = ?');
     const tx = db.transaction((entries) => {
-      for (const m of entries) stmt.run(m.newClassId, m.studentId);
+      const cur = enrolment.currentYearId(db);
+      const prev = cur ? enrolment.previousYearId(db, cur) : null;
+      for (const m of entries) {
+        const old = db.prepare('SELECT current_class_id FROM students WHERE id = ?').get(m.studentId);
+        if (prev && old && old.current_class_id
+            && !db.prepare('SELECT 1 AS x FROM student_class_history WHERE student_id = ? AND academic_year_id IN (?, ?)').get(m.studentId, prev, cur)) {
+          enrolment.recordEnrolment(db, m.studentId, old.current_class_id, prev);
+        }
+        stmt.run(m.newClassId, m.studentId);
+        enrolment.noteCurrentClass(db, m.studentId, m.newClassId);
+      }
     });
-    tx(mappings);
+    tx(mappings || []);
     return { ok: true };
+  });
+
+  // ── Promotion by academic year ──
+  // The class register (student_class_history) is what lets a past term show
+  // the class each pupil was in THAT year. These move every pupil into the
+  // current academic year from the one before it. See _enrolment.js.
+  ipcMain.handle('students:promotion-status', () => {
+    try { return enrolment.promotionStatus(db); }
+    catch (err) { return { ok: false, pending: false, error: err.message }; }
+  });
+
+  ipcMain.handle('students:promotion-plan', (_e, args) => {
+    try { return enrolment.promotionPlan(db, args && args.yearId, args && args.mapping); }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
+  ipcMain.handle('students:promote-year', (_e, args) => {
+    try {
+      const res = enrolment.promoteIntoYear(db, args && args.yearId, args && args.mapping,
+        { graduate: !(args && args.graduate === false) });
+      if (res && res.ok) {
+        try { for (const it of db.prepare("SELECT id FROM students").all()) project(it.id); } catch (_) {}
+      }
+      return res;
+    } catch (err) { return { ok: false, error: `Promotion failed: ${err.message}` }; }
+  });
+
+  ipcMain.handle('students:confirm-classes', (_e, args) => {
+    try { return enrolment.confirmCurrentClasses(db, args && args.yearId); }
+    catch (err) { return { ok: false, error: err.message }; }
   });
 }
 
@@ -317,6 +370,9 @@ function createStudentInternal(db, data) {
     INSERT INTO students (${cols.join(', ')})
     VALUES (${cols.map(() => '?').join(', ')})
   `).run(...cols.map(c => values[c]));
+  // Registered in this year's class, so the new pupil is not shown in the
+  // rolls of years before they joined.
+  enrolment.noteCurrentClass(db, result.lastInsertRowid, values.current_class_id);
   return { ok: true, id: result.lastInsertRowid, index_number: indexNumber };
 }
 

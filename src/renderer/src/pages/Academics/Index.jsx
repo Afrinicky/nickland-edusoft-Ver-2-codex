@@ -12,6 +12,7 @@ import ExaminationsTab from './ExaminationsTab.jsx';
 import AssessmentCompilationTab from './AssessmentCompilationTab.jsx';
 import HomeworkTab from './HomeworkTab.jsx';
 import TimetableIndex from '../Timetable/Index.jsx';
+import PromotionBanner from '../../components/PromotionBanner.jsx';
 
 // Teaching & planning tools sit next to the scores they feed: homework marks
 // become continuous assessment, and the timetable drives who teaches what.
@@ -50,6 +51,8 @@ export default function AcademicsIndex() {
   const [tab, setTab] = useState(tabs.some(t => t.id === requested) ? requested : 'dashboard');
   // A tab whose access was withdrawn must not stay open behind a stale link.
   const active = tabs.some(t => t.id === tab) ? tab : 'dashboard';
+  // Bumped after a promotion so the open sheet reloads its class lists.
+  const [rosterVersion, setRosterVersion] = useState(0);
 
   return (
     <div className="academics-module">
@@ -59,6 +62,8 @@ export default function AcademicsIndex() {
           <div className="page-subtitle">Timetable, homework, scores, results, reports and student performance</div>
         </div>
       </div>
+
+      <PromotionBanner onChanged={() => setRosterVersion(v => v + 1)} />
 
       <div className="tabs">
         {tabs.map(t => (
@@ -72,7 +77,7 @@ export default function AcademicsIndex() {
         ))}
       </div>
 
-      <div className="tab-content">
+      <div className="tab-content" key={rosterVersion}>
         {active === 'dashboard'    && <AcademicsDashboard onSwitchTab={setTab} />}
         {active === 'profile'      && <StudentProfileTab />}
         {active === 'timetable'    && <TimetableIndex embedded />}

@@ -302,10 +302,29 @@ function registerSettingsHandlers(ipcMain, db, getResourcePath) {
     }
   });
 
+  // Moving the current term into another academic year moves the pupils
+  // with it: forward promotes everyone not yet registered in the new year,
+  // back restores the class each pupil was recorded in for that year. See
+  // _enrolment.js — without this the new year's classes held last year's
+  // pupils.
   ipcMain.handle('settings:set-current-term', (_e, id) => {
-    db.prepare('UPDATE terms SET is_current = 0').run();
-    db.prepare('UPDATE terms SET is_current = 1 WHERE id = ?').run(id);
-    return { ok: true };
+    const enrolment = require('./_enrolment');
+    const oldYear = enrolment.currentYearId(db);
+    let moved = null;
+    db.transaction(() => {
+      db.prepare('UPDATE terms SET is_current = 0').run();
+      db.prepare('UPDATE terms SET is_current = 1 WHERE id = ?').run(id);
+      const t = db.prepare('SELECT academic_year_id FROM terms WHERE id = ?').get(id);
+      if (t && t.academic_year_id) {
+        db.prepare('UPDATE academic_years SET is_current = 0 WHERE id != ?').run(t.academic_year_id);
+        db.prepare('UPDATE academic_years SET is_current = 1 WHERE id = ?').run(t.academic_year_id);
+      }
+      const newYear = enrolment.currentYearId(db);
+      if (oldYear && newYear && Number(oldYear) !== Number(newYear)) {
+        moved = enrolment.onCurrentYearChanged(db, oldYear, newYear);
+      }
+    })();
+    return { ok: true, enrolment: moved };
   });
 
   // ===== Grading bands =====

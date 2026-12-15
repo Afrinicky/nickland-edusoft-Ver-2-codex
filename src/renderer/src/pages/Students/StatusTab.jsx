@@ -6,6 +6,7 @@ import { STATUSES, needsReason, statusTone } from '../../lib/studentStatus.js';
 import Modal from '../../components/Modal.jsx';
 import StudentForm from './Form.jsx';
 import Avatar from '../../components/Avatar.jsx';
+import { PromoteYearModal } from '../../components/PromotionBanner.jsx';
 
 export default function StudentsStatusTab() {
   const classes = useStore(s => s.classes);
@@ -213,7 +214,9 @@ export default function StudentsStatusTab() {
         </Modal>
       )}
       {showImport && <BulkImportModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); refresh(); }} />}
-      {showPromote && <PromoteModal classes={classes} onClose={() => setShowPromote(false)} onDone={() => { setShowPromote(false); refresh(); showToast('Students promoted successfully'); }} />}
+      {/* Year-aware: records each pupil's class for the year left and the year
+          entered, so past terms keep their own class lists. */}
+      {showPromote && <PromoteYearModal onClose={() => setShowPromote(false)} onDone={() => { setShowPromote(false); refresh(); }} />}
     </div>
   );
 }
@@ -446,93 +449,3 @@ function BulkImportModal({ onClose, onDone }) {
   );
 }
 
-// ===== Promote Students =====
-function PromoteModal({ classes, onClose, onDone }) {
-  // Build ordered list: each class with its "next class" suggestion
-  const orderedClasses = [...classes].sort((a, b) => a.level_order - b.level_order);
-  const [mappings, setMappings] = useState(() => {
-    // Default: each class maps to the next class in level_order
-    const m = {};
-    orderedClasses.forEach((c, i) => {
-      const next = orderedClasses[i + 1];
-      m[c.id] = next ? next.id : '__graduate__';
-    });
-    return m;
-  });
-  const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState(null);
-
-  async function loadPreview() {
-    // Count students per class
-    const allStudents = await window.api.students.list({ status: 'Active' });
-    const counts = {};
-    for (const s of allStudents) {
-      counts[s.current_class_id] = (counts[s.current_class_id] || 0) + 1;
-    }
-    setPreview(counts);
-  }
-  useEffect(() => { loadPreview(); }, []);
-
-  async function doPromote() {
-    setBusy(true);
-    // Collect all active students, determine their new class, and batch-promote
-    const allStudents = await window.api.students.list({ status: 'Active' });
-    const promotions = [];
-    const graduates = [];
-    for (const s of allStudents) {
-      const target = mappings[s.current_class_id];
-      if (!target) continue;
-      if (target === '__graduate__') {
-        graduates.push(s.id);
-      } else {
-        promotions.push({ studentId: s.id, newClassId: parseInt(target) });
-      }
-    }
-    if (promotions.length > 0) await window.api.students.promote(promotions);
-    // Mark graduates as Graduated
-    for (const id of graduates) {
-      await window.api.students.update(id, { status: 'Graduated' });
-    }
-    setBusy(false);
-    onDone();
-  }
-
-  return (
-    <Modal title="Promote students to next class" onClose={onClose} size="lg"
-      footer={<>
-        <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={doPromote} disabled={busy}>
-          {busy ? <><span className="spinner" /> Promoting…</> : 'Promote all students'}
-        </button>
-      </>}>
-      <p className="text-muted text-sm mb-3">
-        This moves all <strong>Active</strong> students to their next class at once. 
-        Review the mapping below before proceeding. Students mapped to <em>Graduate</em> will be marked as Graduated.
-      </p>
-      <table className="table">
-        <thead><tr><th>From class</th><th>Students</th><th>→ Promote to</th></tr></thead>
-        <tbody>
-          {orderedClasses.map(c => (
-            <tr key={c.id}>
-              <td className="bold">{c.name}</td>
-              <td>{preview ? (preview[c.id] || 0) : '…'}</td>
-              <td>
-                <select className="select" value={mappings[c.id] || ''}
-                  onChange={e => setMappings({ ...mappings, [c.id]: e.target.value })}>
-                  <option value="">— Skip / no change —</option>
-                  {orderedClasses.map(nc => (
-                    <option key={nc.id} value={nc.id ?? ''}>{nc.name}</option>
-                  ))}
-                  <option value="__graduate__">Graduate (remove from active)</option>
-                </select>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="text-muted text-sm mt-3">
-        ⚠ This action cannot be undone. Make sure your current term's reports and payments are finalised first.
-      </div>
-    </Modal>
-  );
-}

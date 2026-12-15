@@ -20,7 +20,7 @@ class at all.
 """
 from decimal import Decimal, ROUND_HALF_UP
 
-from . import scope as scope_lib, security
+from . import enrolment, scope as scope_lib, security
 
 
 def _r2(n):
@@ -91,13 +91,15 @@ def score_sheet(db, actor, class_id, subject_id, term_id=None):
     if not term:
         return {"ok": False, "status": 400, "error": "There is no current term."}
 
-    rows = db.all("""
+    # The class's roll in THAT term's academic year (see enrolment.py).
+    on_roll, on_roll_params = enrolment.roster_where(db, term, "s")
+    rows = db.all(f"""
       SELECT s.id, s.index_number, s.surname, s.first_name,
              sc.class_score, sc.exam_score, sc.total_score, sc.grade_remark
         FROM students s
         LEFT JOIN scores sc ON sc.student_id = s.id AND sc.term_id = %s AND sc.subject_id = %s
-       WHERE s.current_class_id = %s AND s.status = 'Active'
-       ORDER BY s.surname, s.first_name""", (term["id"], subject_id, class_id))
+       WHERE {on_roll}
+       ORDER BY s.surname, s.first_name""", (term["id"], subject_id, *on_roll_params(class_id)))
     for r in rows:
         r["name"] = f"{r.get('surname') or ''} {r.get('first_name') or ''}".strip()
     return {
@@ -180,10 +182,10 @@ def assessment_sheet(db, actor, class_id, subject_id, term_id=None):
       SELECT id, assessment_type, max_marks, display_order FROM assessment_columns
        WHERE class_group_id = %s AND subject_id = %s AND term_id = %s
        ORDER BY display_order, id""", (class_id, subject_id, term["id"]))
-    pupils = db.all("""
-      SELECT id, index_number, surname, first_name FROM students
-       WHERE current_class_id = %s AND status = 'Active' ORDER BY surname, first_name""",
-                    (class_id,))
+    on_roll, on_roll_params = enrolment.roster_where(db, term, "s")
+    pupils = db.all(f"""
+      SELECT s.id, s.index_number, s.surname, s.first_name FROM students s
+       WHERE {on_roll} ORDER BY s.surname, s.first_name""", on_roll_params(class_id))
     scores = db.all("""
       SELECT a.assessment_column_id, a.student_id, a.marks
         FROM assessment_scores a
@@ -311,15 +313,15 @@ def broadsheet(db, actor, class_id, term_id=None):
     subjects = db.all("""
       SELECT s.id, s.name, s.code FROM class_subjects cs JOIN subjects s ON s.id = cs.subject_id
        WHERE cs.class_group_id = %s AND s.is_active = 1 ORDER BY s.name""", (class_id,))
-    pupils = db.all("""
-      SELECT id, index_number, surname, first_name FROM students
-       WHERE current_class_id = %s AND status = 'Active' ORDER BY surname, first_name""",
-                    (class_id,))
-    scores = db.all("""
+    on_roll, on_roll_params = enrolment.roster_where(db, term, "s")
+    pupils = db.all(f"""
+      SELECT s.id, s.index_number, s.surname, s.first_name FROM students s
+       WHERE {on_roll} ORDER BY s.surname, s.first_name""", on_roll_params(class_id))
+    scores = db.all(f"""
       SELECT sc.student_id, sc.subject_id, sc.class_score, sc.exam_score,
              sc.total_score, sc.grade_remark
         FROM scores sc JOIN students s ON s.id = sc.student_id
-       WHERE s.current_class_id = %s AND sc.term_id = %s""", (class_id, term["id"]))
+       WHERE {on_roll} AND sc.term_id = %s""", (*on_roll_params(class_id), term["id"]))
     by_student = {}
     for s in scores:
         by_student.setdefault(s["student_id"], {})[s["subject_id"]] = s
@@ -358,7 +360,14 @@ def student_report(db, actor, student_id, term_id=None):
     if not student:
         return {"ok": False, "status": 404, "error": "That pupil is not on the roll."}
 
-    sheet = broadsheet(db, actor, student["current_class_id"], term_id)
+    term = (db.one("SELECT * FROM terms WHERE id = %s", (term_id,)) if term_id
+            else db.one("SELECT * FROM terms WHERE is_current = 1"))
+    term_class = enrolment.class_for_term(db, student, term) or student["current_class_id"]
+    if term_class and term_class != student["current_class_id"]:
+        c = db.one("SELECT name FROM class_groups WHERE id = %s", (term_class,))
+        student["class_name"] = c["name"] if c else student.get("class_name")
+        student["current_class_id"] = term_class
+    sheet = broadsheet(db, actor, term_class, term_id)
     if not sheet.get("ok"):
         return sheet
     mine = next((r for r in sheet["students"] if r["student_id"] == student_id), None)

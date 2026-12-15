@@ -1,5 +1,7 @@
 // Reports IPC handlers — HTML-to-PDF generation for printable documents.
 // Uses Puppeteer (bundled with Electron's Chromium when packaged).
+// Report cards print the class a pupil was in during THAT term's year.
+const enrolment = require('./_enrolment');
 const fs = require('fs');
 const path = require('path');
 const { getSetting } = require('../utils/idgen');
@@ -71,10 +73,10 @@ function registerReportsHandlers(ipcMain, db, userDataPath, getResourcePath) {
 
 function renderCardHtml(db, getResourcePath, { studentId, termId, colorMode = 'color' }) {
   const header = getSchoolHeader(db, getResourcePath, colorMode);
-  const studentRaw = db.prepare(`
+  const studentRaw = enrolment.withClassForTerm(db, db.prepare(`
     SELECT s.*, c.name AS class_name, c.short_code AS class_short FROM students s
     LEFT JOIN class_groups c ON c.id = s.current_class_id WHERE s.id = ?
-  `).get(studentId);
+  `).get(studentId), termId);
   if (!studentRaw) return { ok: false, error: 'Student not found' };
   // NOT escaped here. The rule in this file is that the function which BUILDS
   // the markup escapes its own inputs (see reportCardHtml below), so a row is
@@ -228,13 +230,11 @@ async function generateReportCards(db, userDataPath, getResourcePath, params) {
   const { termId, scope, classId, studentIds, colorMode = 'color', format = 'pdf' } = params;
   let students = [];
   if (scope === 'all') {
-    students = db.prepare(
-      "SELECT id FROM students WHERE status = 'Active' ORDER BY current_class_id, surname"
-    ).all();
+    // Every class's roll for the term's year, class by class.
+    const classes = db.prepare('SELECT id FROM class_groups ORDER BY level_order, id').all();
+    for (const c of classes) students.push(...enrolment.rosterStudents(db, c.id, termId, 'id'));
   } else if (scope === 'class') {
-    students = db.prepare(
-      "SELECT id FROM students WHERE status = 'Active' AND current_class_id = ? ORDER BY surname"
-    ).all(classId);
+    students = enrolment.rosterStudents(db, classId, termId, 'id');
   } else if (scope === 'selected') {
     students = (studentIds || []).map(id => ({ id }));
   } else if (scope === 'position-range') {
@@ -256,10 +256,10 @@ async function generateReportCards(db, userDataPath, getResourcePath, params) {
 
   const pages = [];
   for (const s of students) {
-    const report = db.prepare(`
+    const report = enrolment.withClassForTerm(db, db.prepare(`
       SELECT s.*, c.name AS class_name, c.short_code AS class_short FROM students s
       LEFT JOIN class_groups c ON c.id = s.current_class_id WHERE s.id = ?
-    `).get(s.id);
+    `).get(s.id), termId);
     if (!report) continue;
     const scores = db.prepare(`
       SELECT sc.*, sub.name AS subject_name
@@ -474,10 +474,7 @@ function enrichSummaryLive(db, studentId, termId, classGroupId, base) {
   // --- class_rank + number_on_roll (computed together from one roster pass) ---
   if (classGroupId) {
     try {
-      const roster = db.prepare(`
-        SELECT id FROM students
-        WHERE current_class_id = ? AND status = 'Active'
-      `).all(classGroupId);
+      const roster = enrolment.rosterStudents(db, classGroupId, termId, 'id');
 
       const totalsStmt = db.prepare(`
         SELECT AVG(total_score) AS avg, COUNT(*) AS n
@@ -521,11 +518,12 @@ function enrichSummaryLive(db, studentId, termId, classGroupId, base) {
   // --- total_days = distinct attendance dates for any active student in the class+term ---
   if (classGroupId) {
     try {
+      const r = enrolment.rosterWhere(db, termId, 's');
       const td = db.prepare(`
         SELECT COUNT(DISTINCT sa.date) AS c FROM student_attendance sa
         JOIN students s ON s.id = sa.student_id
-        WHERE sa.term_id = ? AND s.current_class_id = ? AND s.status = 'Active'
-      `).get(termId, classGroupId);
+        WHERE sa.term_id = ? AND ${r.sql}
+      `).get(termId, ...r.params(classGroupId));
       if (td && typeof td.c === 'number' && td.c > 0) out.total_days = td.c;
     } catch (err) {
       console.warn(`[reports/F8a] live total_days failed for class ${classGroupId}, term ${termId}: ${err.message}`);
@@ -2183,11 +2181,11 @@ module.exports.billIdsFor = function billIdsFor(db, { studentIds = [], classId, 
         AND COALESCE(status, 'active') = 'active'`).all(termId, ...studentIds).map(r => r.id);
   }
   if (classId) {
+    const ids = new Set(enrolment.rosterStudents(db, classId, termId, 'id').map(r => r.id));
     return db.prepare(`
-      SELECT b.id FROM student_bills b JOIN students s ON s.id = b.student_id
-      WHERE b.term_id = ? AND s.current_class_id = ?
-        AND COALESCE(b.status, 'active') = 'active'
-      ORDER BY s.surname, s.first_name`).all(termId, classId).map(r => r.id);
+      SELECT b.id, b.student_id FROM student_bills b JOIN students s ON s.id = b.student_id
+      WHERE b.term_id = ? AND COALESCE(b.status, 'active') = 'active'
+      ORDER BY s.surname, s.first_name`).all(termId).filter(r => ids.has(r.student_id)).map(r => r.id);
   }
   return db.prepare(`
     SELECT b.id FROM student_bills b JOIN students s ON s.id = b.student_id

@@ -1,5 +1,6 @@
 // Nickland Edusoft — Student Attendance & Events IPC
 // Copyright © 2026 Nickland Sales. All rights reserved.
+const enrolment = require('./_enrolment');
 const fs = require('fs');
 const { DOCUMENT_CSP } = require('./_html');
 const path = require('path');
@@ -28,12 +29,9 @@ module.exports = function registerStudentAttendanceHandlers(ipcMain, db, _userDa
 
   // ── Attendance: list for a class on a date ────────────
   ipcMain.handle('students:list-class-attendance', (_e, { classId, date }) => {
-    const students = db.prepare(`
-      SELECT s.id, s.index_number, s.surname, s.first_name, s.other_names, s.photo_path
-      FROM students s
-      WHERE s.current_class_id = ? AND s.status = 'Active'
-      ORDER BY s.surname, s.first_name
-    `).all(classId);
+    // The class's roll in the academic year this date belongs to.
+    const students = enrolment.rosterStudents(db, classId, enrolment.termIdForDate(db, date),
+      'id, index_number, surname, first_name, other_names, photo_path');
 
     const att = db.prepare(`
       SELECT student_id, status, notes
@@ -139,12 +137,7 @@ module.exports = function registerStudentAttendanceHandlers(ipcMain, db, _userDa
   // for each of the given week's dates, plus accumulated absence reasons.
   ipcMain.handle('students:weekly-register', (_e, { classId, dates }) => {
     if (!classId || !dates || dates.length === 0) return [];
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name, other_names
-      FROM students
-      WHERE current_class_id = ? AND status = 'Active'
-      ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, enrolment.termIdForDate(db, dates[0]));
 
     const placeholders = dates.map(() => '?').join(',');
     return students.map(s => {
@@ -268,12 +261,7 @@ function getWeeklyRegisterExportData(db, classId, dates, termId) {
     ? db.prepare('SELECT * FROM terms WHERE id = ?').get(termId)
     : db.prepare('SELECT * FROM terms WHERE is_current = 1').get();
 
-  const students = db.prepare(`
-    SELECT id, index_number, surname, first_name, other_names
-    FROM students
-    WHERE current_class_id = ? AND status = 'Active'
-    ORDER BY surname, first_name
-  `).all(classId);
+  const students = enrolment.rosterStudents(db, classId, termId || enrolment.termIdForDate(db, dates[0]));
 
   const placeholders = dates.map(() => '?').join(',');
   const rows = students.map((student, index) => {

@@ -13,10 +13,10 @@ than discover.
 
 | | What it is | Answers |
 |---|---|---|
-| **The installed application** | The school's own computer | all 408 |
-| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 381 of 408 (93%) |
-| **Hosted — the installer's own code** | The internet, running host/server.js | 381 of 408 (93%) |
-| **Hosted — the Python service** | The internet, running cloud-python | 108 of 408 (26%) |
+| **The installed application** | The school's own computer | all 412 |
+| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 385 of 412 (93%) |
+| **Hosted — the installer's own code** | The internet, running host/server.js | 385 of 412 (93%) |
+| **Hosted — the Python service** | The internet, running cloud-python | 108 of 412 (26%) |
 
 There are two ways to be hosted and they are not equal. **host/server.js**
 runs the installed application's own handlers on a server — the same code, so
@@ -616,7 +616,7 @@ The school's own computer only.
 
 ## Students
 
-7 of 26 online.
+7 of 30 online.
 
 | Channel | Hosted |
 |---|---|
@@ -626,6 +626,7 @@ The school's own computer only.
 | `students:bulk-download` | office PC |
 | `students:bulk-preview` | office PC |
 | `students:bulk-upload` | office PC |
+| `students:confirm-classes` | not yet |
 | `students:create` | ✓ online |
 | `students:delete` | not yet |
 | `students:delete-event` | not yet |
@@ -640,6 +641,9 @@ The school's own computer only.
 | `students:mark-attendance` | not yet |
 | `students:mark-bulk-attendance` | ✓ online |
 | `students:promote` | not yet |
+| `students:promote-year` | not yet |
+| `students:promotion-plan` | not yet |
+| `students:promotion-status` | not yet |
 | `students:register-mark` | not yet |
 | `students:register-save-reason` | not yet |
 | `students:run-initial-import` | office PC |
