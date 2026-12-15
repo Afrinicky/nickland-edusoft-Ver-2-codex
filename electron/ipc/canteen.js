@@ -27,18 +27,33 @@ function registerCanteenHandlers(ipcMain, db) {
   });
 
   ipcMain.handle('canteen:setup-term-calendar', (_e, { termId, startDate, endDate, excludeWeekends = true, holidays = [] }) => {
-    // Auto-generate calendar for term, marking weekdays as school days, weekends/holidays accordingly
+    // Auto-generate calendar for term, marking weekdays as school days, weekends/holidays accordingly.
+    // The days belong to the term, so they come from inside the term's own
+    // dates (Settings → Terms): left blank they are the term's dates, and a
+    // range reaching outside the term is refused rather than filing canteen
+    // days under a term they are not in.
+    const { normDate } = require('./_calendar');
+    const term = termId ? db.prepare('SELECT label, start_date, end_date FROM terms WHERE id = ?').get(termId) : null;
+    if (!term) return { ok: false, error: 'Choose the term the calendar is for.' };
+    const tStart = normDate(term.start_date), tEnd = normDate(term.end_date);
+    startDate = normDate(startDate) || tStart;
+    endDate = normDate(endDate) || tEnd;
+    if (!startDate || !endDate) return { ok: false, error: `${term.label} has no dates yet. Set them under Settings → Terms first.` };
+    if (endDate < startDate) return { ok: false, error: 'The calendar ends before it starts.' };
+    if ((tStart && startDate < tStart) || (tEnd && endDate > tEnd)) {
+      return { ok: false, error: `${term.label} runs from ${tStart} to ${tEnd}. The canteen calendar has to stay inside those dates — change the term's dates under Settings → Terms if they are wrong.` };
+    }
     const tx = db.transaction(() => {
       const ins = db.prepare(`
         INSERT OR REPLACE INTO school_calendar (date, day_type, label, term_id)
         VALUES (?, ?, ?, ?)
       `);
-      const start = new Date(startDate);
-      const end = new Date(endDate);
+      const start = new Date(startDate + 'T00:00:00Z');
+      const end = new Date(endDate + 'T00:00:00Z');
       const holidaySet = new Set(holidays.map(h => h.date));
-      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
         const iso = d.toISOString().slice(0, 10);
-        const dow = d.getDay();
+        const dow = d.getUTCDay();
         let dayType = 'school_day';
         let label = '';
         if (excludeWeekends && (dow === 0 || dow === 6)) {
@@ -153,9 +168,12 @@ function recordCanteenPayment(db, data) {
   if (!(amount > 0)) return { ok: false, error: 'A positive amount is required.' };
   const days = Math.floor(amount / dailyRate);
   const paymentDate = data.payment_date || new Date().toISOString().slice(0, 10);
+  // The term the payment date falls in (Settings → Terms), else the current
+  // one — the same rule the ledger files the money under.
   const termId = data.term_id != null
     ? data.term_id
-    : (db.prepare('SELECT id FROM terms WHERE is_current = 1').get()?.id || null);
+    : (require('./_calendar').periodIdForDate(db, paymentDate)
+       || db.prepare('SELECT id FROM terms WHERE is_current = 1').get()?.id || null);
 
   // Find next unpaid school day from payment_date forward
   const startFrom = paymentDate;

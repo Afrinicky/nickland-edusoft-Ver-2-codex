@@ -13,10 +13,10 @@ than discover.
 
 | | What it is | Answers |
 |---|---|---|
-| **The installed application** | The school's own computer | all 415 |
-| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 388 of 415 (93%) |
-| **Hosted — the installer's own code** | The internet, running host/server.js | 388 of 415 (93%) |
-| **Hosted — the Python service** | The internet, running cloud-python | 108 of 415 (26%) |
+| **The installed application** | The school's own computer | all 421 |
+| **A browser on the school network** | Any machine on the school Wi-Fi, and the installed application in client mode | 394 of 421 (94%) |
+| **Hosted — the installer's own code** | The internet, running host/server.js | 394 of 421 (94%) |
+| **Hosted — the Python service** | The internet, running cloud-python | 108 of 421 (26%) |
 
 There are two ways to be hosted and they are not equal. **host/server.js**
 runs the installed application's own handlers on a server — the same code, so
@@ -539,13 +539,16 @@ The school's own computer only.
 
 ## Settings
 
-7 of 22 online.
+7 of 28 online.
 
 | Channel | Hosted |
 |---|---|
+| `settings:academic-calendar` | not yet |
+| `settings:add-term` | not yet |
 | `settings:clear-secret` | ✓ online |
 | `settings:delete-class` | not yet |
 | `settings:delete-subject` | not yet |
+| `settings:delete-term` | not yet |
 | `settings:get-all` | ✓ online |
 | `settings:get-class-subjects` | ✓ online |
 | `settings:get-signature-for-use` | not yet |
@@ -554,7 +557,9 @@ The school's own computer only.
 | `settings:list-grading-bands` | not yet |
 | `settings:list-subjects` | ✓ online |
 | `settings:list-terms` | ✓ online |
+| `settings:plan-periods` | not yet |
 | `settings:remove-signature` | not yet |
+| `settings:respace-terms` | not yet |
 | `settings:save-academic-year` | not yet |
 | `settings:save-class` | not yet |
 | `settings:save-grading-bands` | not yet |
@@ -563,6 +568,7 @@ The school's own computer only.
 | `settings:set` | ✓ online |
 | `settings:set-class-subjects` | not yet |
 | `settings:set-current-term` | not yet |
+| `settings:set-year-system` | not yet |
 | `settings:upload-logo` | not yet |
 | `settings:upload-signature` | not yet |
 

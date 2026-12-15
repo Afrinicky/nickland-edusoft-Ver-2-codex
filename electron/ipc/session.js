@@ -41,26 +41,42 @@ function getNetworkTime() {
 }
 
 // Compute the raw calendar status for a given date against the term list.
+//
+// Dates are read back to YYYY-MM-DD before they are compared with today. The
+// comparison is between strings, and a term stored any other way — a
+// timestamp from an import or a restored older copy, a Date from a driver,
+// 08/09/2026 from a spreadsheet — compared false against every day of the
+// year, so a school sitting in the middle of its term was told it was on
+// vacation.
 function computeCalendarStatus(db, isoDate) {
+  const { normDate } = require('./_calendar');
   const terms = db.prepare(`
     SELECT t.*, y.label AS year_label FROM terms t
     LEFT JOIN academic_years y ON y.id = t.academic_year_id
-    WHERE t.start_date IS NOT NULL AND t.end_date IS NOT NULL
-    ORDER BY date(t.start_date)
-  `).all();
+  `).all()
+    .map(t => ({ ...t, start_date: normDate(t.start_date), end_date: normDate(t.end_date), reopening_date: normDate(t.reopening_date) }))
+    .filter(t => t.start_date && t.end_date)
+    .sort((a, b) => a.start_date.localeCompare(b.start_date));
 
-  const inTerm = terms.find(t => isoDate >= t.start_date && isoDate <= t.end_date);
+  // Two periods that both cover today (an overlap the old screens allowed):
+  // the one flagged current wins, then the later-starting one.
+  const covering = terms.filter(t => isoDate >= t.start_date && isoDate <= t.end_date);
+  const inTerm = covering.find(t => Number(t.is_current)) || covering[covering.length - 1];
   if (inTerm) {
     return { status: 'in_session', term: inTerm, next_term: null, days_to_vacation: daysBetween(isoDate, inTerm.end_date) };
   }
   // Vacation: find the term that just ended (most recent end before now) and the next one starting.
   const ended = [...terms].filter(t => t.end_date < isoDate).sort((a, b) => b.end_date.localeCompare(a.end_date))[0] || null;
   const next = [...terms].filter(t => t.start_date > isoDate).sort((a, b) => a.start_date.localeCompare(b.start_date))[0] || null;
+  // No next period entered yet: the term that ended may still say when school
+  // reopens, and that is what the office wants counted down to.
+  const reopen = next ? (next.reopening_date && next.reopening_date > isoDate ? next.reopening_date : next.start_date)
+    : (ended && ended.reopening_date && ended.reopening_date > isoDate ? ended.reopening_date : null);
   return {
     status: 'vacation',
     term: ended,
     next_term: next,
-    days_to_reopen: next ? daysBetween(isoDate, next.reopening_date || next.start_date) : null,
+    days_to_reopen: reopen ? daysBetween(isoDate, reopen) : null,
   };
 }
 
@@ -83,6 +99,7 @@ function sessionStatus(db, date) {
   return {
     status,
     source: (mode === 'in_session' || mode === 'vacation') ? 'manual' : 'auto',
+    calendar_status: cal.status,
     today: iso,
     term: cal.term ? {
       id: cal.term.id, label: cal.term.label, term_number: cal.term.term_number,
@@ -129,6 +146,8 @@ module.exports = function registerSessionHandlers(ipcMain, db) {
       status,                 // 'in_session' | 'vacation'
       source,                 // 'auto' | 'manual'
       mode,                   // configured mode
+      calendar_status: cal.status, // what the dates alone say, so a manual
+                              // override that contradicts them can be shown
       network_time: nt.date.toISOString(),
       time_source: nt.source, // 'network' | 'system'
       use_network_time: useNetCfg,

@@ -812,8 +812,11 @@ function createApiServer(db, opts = {}) {
         logo: media.logoUri(db, getSetting),
       },
       dates: {
-        vacation: getSetting(db, 'vacation_date', ''),
-        reopening: getSetting(db, 'reopening_date', ''),
+        // The term's own dates first (Settings → Terms), as the desktop's
+        // report card reads them; the school-wide fallback only when the
+        // term has none.
+        vacation: term.vacation_date || term.end_date || getSetting(db, 'vacation_date', ''),
+        reopening: term.reopening_date || getSetting(db, 'reopening_date', ''),
         exam_title: getSetting(db, 'current_exam_title', ''),
       },
     });

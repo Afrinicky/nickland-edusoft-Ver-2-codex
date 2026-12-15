@@ -2267,6 +2267,31 @@ function runMigrations(db) {
     `).run();
   });
 
+  // ── One spelling for the academic calendar's dates ───────────────────────
+  //
+  // Every module finds "the term this date is in" by comparing dates, as text
+  // in SQL or in JavaScript. A year or term stored any other way than
+  // YYYY-MM-DD — a timestamp from an import, 08/09/2026 from a spreadsheet,
+  // an older copy restored from backup — matched nothing, and the school was
+  // told it was on vacation in the middle of its term while canteen days and
+  // payments fell to the wrong term. Rewritten once here; the calendar
+  // screens only ever save this spelling.
+  safe(() => {
+    const { normDate } = require('../ipc/_calendar');
+    const fix = (table, cols) => {
+      for (const row of db.prepare(`SELECT id, ${cols.join(', ')} FROM ${table}`).all()) {
+        for (const c of cols) {
+          const v = row[c];
+          if (v == null || v === '') continue;
+          const n = normDate(v);
+          if (n && n !== v) db.prepare(`UPDATE ${table} SET ${c} = ? WHERE id = ?`).run(n, row.id);
+        }
+      }
+    };
+    fix('academic_years', ['start_date', 'end_date']);
+    fix('terms', ['start_date', 'end_date', 'vacation_date', 'reopening_date']);
+  });
+
   // ── Stable record identity and the transaction journal ────────────────────
   //
   // Last, deliberately: it reads the live column list of every table it

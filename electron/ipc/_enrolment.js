@@ -94,12 +94,8 @@ function previousYearId(db, yearId) {
 // caller then gets the current roll.
 function termIdForDate(db, date) {
   if (!date) return null;
-  try {
-    const d = String(date).slice(0, 10);
-    const t = db.prepare(`SELECT id FROM terms WHERE start_date IS NOT NULL AND end_date IS NOT NULL
-                          AND start_date <= ? AND end_date >= ? ORDER BY start_date DESC LIMIT 1`).get(d, d);
-    return t ? t.id : null;
-  } catch (_) { return null; }
+  try { return require('./_calendar').periodIdForDate(db, date); }
+  catch (_) { return null; }
 }
 
 // ── Rosters ─────────────────────────────────────────────────────────────────

@@ -251,63 +251,19 @@ function registerSettingsHandlers(ipcMain, db, getResourcePath) {
     return db.prepare('SELECT * FROM academic_years ORDER BY id DESC').all();
   });
 
-  ipcMain.handle('settings:save-academic-year', (_e, data) => {
-    if (data.id) {
-      db.prepare(`
-        UPDATE academic_years SET label = ?, start_date = ?, end_date = ?, is_current = ?
-        WHERE id = ?
-      `).run(data.label, data.start_date, data.end_date, data.is_current ? 1 : 0, data.id);
-      if (data.is_current) {
-        db.prepare('UPDATE academic_years SET is_current = 0 WHERE id != ?').run(data.id);
-      }
-      return { ok: true, id: data.id };
-    } else {
-      const result = db.prepare(`
-        INSERT INTO academic_years (label, start_date, end_date, is_current)
-        VALUES (?, ?, ?, ?)
-      `).run(data.label, data.start_date, data.end_date, data.is_current ? 1 : 0);
-      if (data.is_current) {
-        db.prepare('UPDATE academic_years SET is_current = 0 WHERE id != ?').run(result.lastInsertRowid);
-      }
-      return { ok: true, id: result.lastInsertRowid };
-    }
-  });
+  // Years and the periods inside them go through _calendar.js: a new year
+  // gets its three terms (or two semesters) at once, every period has to sit
+  // inside its year, and a period holding work cannot be removed.
+  const calendar = require('./_calendar');
+  const canEditCalendar = () => security.checkPermission(db, 'settings', 'edit');
+  const calendarDenied = { ok: false, error: 'Access denied. Only someone who can change settings can change the academic calendar.' };
 
-  ipcMain.handle('settings:list-terms', () => {
-    return db.prepare(`
-      SELECT t.*, ay.label AS year_label
-      FROM terms t
-      JOIN academic_years ay ON ay.id = t.academic_year_id
-      ORDER BY ay.id DESC, t.term_number
-    `).all();
-  });
-
-  ipcMain.handle('settings:save-term', (_e, data) => {
-    if (data.id) {
-      db.prepare(`
-        UPDATE terms SET academic_year_id = ?, term_number = ?, label = ?,
-          start_date = ?, end_date = ?, vacation_date = ?, reopening_date = ?
-        WHERE id = ?
-      `).run(data.academic_year_id, data.term_number, data.label,
-        data.start_date, data.end_date,
-        data.vacation_date || null, data.reopening_date || null, data.id);
-      return { ok: true, id: data.id };
-    } else {
-      const result = db.prepare(`
-        INSERT INTO terms (academic_year_id, term_number, label, start_date, end_date, vacation_date, reopening_date)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(data.academic_year_id, data.term_number, data.label, data.start_date, data.end_date,
-        data.vacation_date || null, data.reopening_date || null);
-      return { ok: true, id: result.lastInsertRowid };
-    }
-  });
-
-  // Moving the current term into another academic year moves the pupils
-  // with it: forward promotes everyone not yet registered in the new year,
-  // back restores the class each pupil was recorded in for that year. See
-  // _enrolment.js — without this the new year's classes held last year's
-  // pupils.
-  ipcMain.handle('settings:set-current-term', (_e, id) => {
+  // The one way the current term (and with it the current year) changes.
+  // Moving into another academic year moves the pupils with it: forward
+  // promotes everyone not yet registered in the new year, back restores the
+  // class each pupil was recorded in for that year. See _enrolment.js —
+  // without this the new year's classes held last year's pupils.
+  function setCurrentTerm(id) {
     const enrolment = require('./_enrolment');
     const oldYear = enrolment.currentYearId(db);
     let moved = null;
@@ -324,7 +280,74 @@ function registerSettingsHandlers(ipcMain, db, getResourcePath) {
         moved = enrolment.onCurrentYearChanged(db, oldYear, newYear);
       }
     })();
-    return { ok: true, enrolment: moved };
+    return moved;
+  }
+  // Making a YEAR current means making one of its periods current: the one
+  // today falls in, else the next to start, else its first.
+  function makeYearCurrent(yearId) {
+    const today = new Date().toISOString().slice(0, 10);
+    const periods = db.prepare('SELECT id, start_date, end_date FROM terms WHERE academic_year_id = ? ORDER BY term_number').all(yearId)
+      .map(t => ({ ...t, start_date: calendar.normDate(t.start_date), end_date: calendar.normDate(t.end_date) }));
+    const pick = periods.find(t => t.start_date && t.end_date && t.start_date <= today && today <= t.end_date)
+      || periods.find(t => t.start_date && t.start_date > today)
+      || periods[0];
+    if (pick) return setCurrentTerm(pick.id);
+    db.prepare('UPDATE academic_years SET is_current = CASE WHEN id = ? THEN 1 ELSE 0 END').run(yearId);
+    return null;
+  }
+
+  ipcMain.handle('settings:academic-calendar', () => calendar.overview(db));
+
+  ipcMain.handle('settings:plan-periods', (_e, { start_date, end_date, period_system, count } = {}) => {
+    const sys = period_system === 'semester' ? 'semester' : 'term';
+    const n = Number(count) || calendar.SYSTEMS[sys].count;
+    const periods = calendar.planPeriods(start_date, end_date, n, sys);
+    return periods ? { ok: true, periods } : { ok: false, error: 'The dates are too close together for that many periods.' };
+  });
+
+  ipcMain.handle('settings:save-academic-year', (_e, data = {}) => {
+    if (!canEditCalendar()) return calendarDenied;
+    const wasCurrent = data.id ? Number((db.prepare('SELECT is_current FROM academic_years WHERE id = ?').get(data.id) || {}).is_current) : 0;
+    const res = data.id ? calendar.updateYear(db, data) : calendar.createYear(db, data);
+    if (!res.ok) return res;
+    let enrolmentResult = null;
+    if (data.is_current && !wasCurrent) enrolmentResult = makeYearCurrent(res.id);
+    return { ...res, enrolment: enrolmentResult };
+  });
+
+  ipcMain.handle('settings:set-year-system', (_e, { yearId, system, reshape } = {}) => {
+    if (!canEditCalendar()) return calendarDenied;
+    return calendar.setYearSystem(db, yearId, system, { reshape: !!reshape });
+  });
+  ipcMain.handle('settings:respace-terms', (_e, yearId) => {
+    if (!canEditCalendar()) return calendarDenied;
+    return calendar.respaceYear(db, yearId);
+  });
+  ipcMain.handle('settings:add-term', (_e, yearId) => {
+    if (!canEditCalendar()) return calendarDenied;
+    return calendar.addPeriod(db, yearId);
+  });
+  ipcMain.handle('settings:delete-term', (_e, id) => {
+    if (!canEditCalendar()) return calendarDenied;
+    return calendar.removePeriod(db, id);
+  });
+
+  ipcMain.handle('settings:list-terms', () => {
+    return db.prepare(`
+      SELECT t.*, ay.label AS year_label
+      FROM terms t
+      JOIN academic_years ay ON ay.id = t.academic_year_id
+      ORDER BY ay.id DESC, t.term_number
+    `).all();
+  });
+
+  ipcMain.handle('settings:save-term', (_e, data = {}) => {
+    if (!canEditCalendar()) return calendarDenied;
+    return calendar.savePeriod(db, data);
+  });
+
+  ipcMain.handle('settings:set-current-term', (_e, id) => {
+    return { ok: true, enrolment: setCurrentTerm(id) };
   });
 
   // ===== Grading bands =====
