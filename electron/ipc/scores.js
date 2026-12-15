@@ -5,6 +5,8 @@
 const path = require('path');
 const fs = require('fs');
 const { enqueueStudentSnapshot } = require('../server/sync/outbox');
+// Which pupils were in a class in a given term's academic year — see _enrolment.js.
+const enrolment = require('./_enrolment');
 // A teacher sees the columns for the subjects they teach in this class, and
 // no others. Scoping a sheet by class alone is not enough: the sheet IS the
 // class's whole subject grid, so a teacher who takes one subject in it was
@@ -54,11 +56,7 @@ function registerScoresHandlers(ipcMain, db) {
   });
 
   ipcMain.handle('scores:list-for-class', (_e, { classId, termId }) => {
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name, other_names
-      FROM students WHERE current_class_id = ? AND status = 'Active'
-      ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId);
     let subjects = db.prepare(`
       SELECT s.* FROM subjects s
       JOIN class_subjects cs ON cs.subject_id = s.id
@@ -66,11 +64,9 @@ function registerScoresHandlers(ipcMain, db) {
       ORDER BY s.name
     `).all(classId);
     subjects = scopedSubjects(db, classId, subjects);
-    const scores = db.prepare(`
-      SELECT * FROM scores WHERE term_id = ? AND student_id IN (
-        SELECT id FROM students WHERE current_class_id = ?
-      )
-    `).all(termId, classId);
+    const ids = new Set(students.map(st => st.id));
+    const scores = db.prepare('SELECT * FROM scores WHERE term_id = ?').all(termId)
+      .filter(r => ids.has(r.student_id));
     const summaries = db.prepare(`
       SELECT * FROM student_term_summary WHERE term_id = ? AND class_group_id = ?
     `).all(termId, classId);
@@ -147,12 +143,12 @@ function registerScoresHandlers(ipcMain, db) {
   });
 
   ipcMain.handle('scores:student-report', (_e, { studentId, termId }) => {
-    const student = db.prepare(`
+    const student = enrolment.withClassForTerm(db, db.prepare(`
       SELECT s.*, c.name AS class_name, c.short_code AS class_short
       FROM students s
       LEFT JOIN class_groups c ON c.id = s.current_class_id
       WHERE s.id = ?
-    `).get(studentId);
+    `).get(studentId), termId);
     const term = db.prepare('SELECT t.*, ay.label AS year_label FROM terms t JOIN academic_years ay ON ay.id = t.academic_year_id WHERE t.id = ?').get(termId);
     const scores = db.prepare(`
       SELECT sc.*, sub.name AS subject_name, sub.class_weight_pct, sub.exam_weight_pct
@@ -169,9 +165,7 @@ function registerScoresHandlers(ipcMain, db) {
 
   ipcMain.handle('scores:rank-class', (_e, { classId, termId }) => {
     // Recompute totals & ranking for all students in this class for this term
-    const students = db.prepare(`
-      SELECT id FROM students WHERE current_class_id = ? AND status = 'Active'
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId, 'id');
     const rows = students.map(s => {
       const totals = db.prepare(`
         SELECT SUM(total_score) AS total, AVG(total_score) AS avg, COUNT(*) AS n
@@ -217,7 +211,8 @@ function registerScoresHandlers(ipcMain, db) {
   // numeric column — preserving whatever scores:rank-class persisted (the
   // position-range scope in reports.js relies on it).
   //
-  // class_group_id is derived from students.current_class_id at save time
+  // class_group_id is the class the pupil was in during that term's year
+  // (_enrolment.js), derived at save time
   // (callers don't need to know it) and is only filled in when previously
   // NULL, so an existing class context from a prior summary write is never
   // overwritten.
@@ -254,10 +249,8 @@ function registerScoresHandlers(ipcMain, db) {
     try {
       // Derive class_group_id from the student record (defensive — caller
       // doesn't need to know it). May be null if student is unassigned.
-      const stu = db.prepare(
-        'SELECT current_class_id FROM students WHERE id = ?'
-      ).get(studentId);
-      const classGroupId = stu?.current_class_id ?? null;
+      // The class they were in during THAT term's year, not today's class.
+      const classGroupId = enrolment.classForTerm(db, studentId, termId) ?? null;
 
       db.prepare(`
         INSERT INTO student_term_summary (
@@ -346,11 +339,7 @@ function registerScoresHandlers(ipcMain, db) {
       WHERE class_group_id = ? AND subject_id = ? AND term_id = ?
       ORDER BY display_order, id
     `).all(classId, subjectId, termId);
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name, other_names
-      FROM students WHERE current_class_id = ? AND status = 'Active'
-      ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId);
     const colIds = columns.map(c => c.id);
     const totalMax = columns.reduce((s, c) => s + c.max_marks, 0);
     const { classWeight } = getWeights();
@@ -409,11 +398,7 @@ function registerScoresHandlers(ipcMain, db) {
     // A teacher who takes one subject in this class gets that column and no
     // other. Scoping the sheet by class alone handed them the whole grid.
     subjects = scopedSubjects(db, classId, subjects);
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name, other_names
-      FROM students WHERE current_class_id = ? AND status = 'Active'
-      ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId);
     const { examWeight } = getWeights();
     const rows = students.map(st => {
       const examScores = {};
@@ -452,12 +437,7 @@ function registerScoresHandlers(ipcMain, db) {
       subjects = db.prepare('SELECT id, name, code FROM subjects WHERE is_active = 1 ORDER BY name').all();
     }
 
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name, other_names
-      FROM students
-      WHERE current_class_id = ? AND status = 'Active'
-      ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId);
 
     const { classWeight, examWeight } = getWeights();
     const rows = students.map(st => {
@@ -675,10 +655,7 @@ function registerScoresHandlers(ipcMain, db) {
   ipcMain.handle('scores:end-of-term', (_e, { classId, termId }) => {
     const subjects = scopedSubjects(db, classId,
       db.prepare("SELECT id, name, code FROM subjects WHERE is_active = 1 ORDER BY name").all());
-    const students = db.prepare(`
-      SELECT id, index_number, surname, first_name FROM students
-      WHERE current_class_id = ? AND status = 'Active' ORDER BY surname, first_name
-    `).all(classId);
+    const students = enrolment.rosterStudents(db, classId, termId, 'id, index_number, surname, first_name');
     const { classWeight, examWeight } = getWeights();
     const rows = students.map(st => {
       const perSubject = {};
@@ -719,12 +696,7 @@ function getAssessmentCompilationData(db, classId, termId, weights) {
   subjects = scopedSubjects(db, classId, subjects);
   const classRow = db.prepare('SELECT name FROM class_groups WHERE id = ?').get(classId) || {};
   const termRow = db.prepare('SELECT label FROM terms WHERE id = ?').get(termId) || {};
-  const students = db.prepare(`
-    SELECT id, index_number, surname, first_name, other_names
-    FROM students
-    WHERE current_class_id = ? AND status = 'Active'
-    ORDER BY surname, first_name
-  `).all(classId);
+  const students = enrolment.rosterStudents(db, classId, termId);
   const rows = students.map(st => {
     const subjectScores = {};
     const recs = db.prepare(`

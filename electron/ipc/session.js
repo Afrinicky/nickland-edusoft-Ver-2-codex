@@ -175,7 +175,9 @@ module.exports = function registerSessionHandlers(ipcMain, db) {
     if (!plan.ok) return plan;
 
     const result = { promoted: 0, graduated: 0 };
+    const enrolment = require('./_enrolment');
     const tx = db.transaction(() => {
+      const oldYear = enrolment.currentYearId(db);
       // Flip the current term + academic year.
       db.prepare('UPDATE terms SET is_current = 0').run();
       db.prepare('UPDATE terms SET is_current = 1 WHERE id = ?').run(plan.target.id);
@@ -184,28 +186,16 @@ module.exports = function registerSessionHandlers(ipcMain, db) {
         db.prepare('UPDATE academic_years SET is_current = 1 WHERE id = ?').run(plan.target.academic_year_id);
       }
 
-      // Promote students on a genuine promotional transition (unless overridden).
-      const doPromote = plan.is_promotional && promote !== false;
-      if (doPromote) {
-        const map = classNextMap(db);
-        const students = db.prepare("SELECT id, current_class_id FROM students WHERE status = 'Active'").all();
-        const upd = db.prepare('UPDATE students SET current_class_id = ? WHERE id = ?');
-        const hist = db.prepare(`
-          INSERT INTO student_class_history (student_id, class_group_id, academic_year_id, enrolled_date)
-          VALUES (?, ?, ?, ?)
-        `);
-        for (const s of students) {
-          const next = map[s.current_class_id];
-          if (next && next.id) {
-            upd.run(next.id, s.id);
-            if (plan.target.academic_year_id) {
-              try { hist.run(s.id, next.id, plan.target.academic_year_id, plan.target.start_date || todayISO()); } catch (_) {}
-            }
-            result.promoted++;
-          } else {
-            result.graduated++; // top class — no next level; left for manual graduation
-          }
-        }
+      // Into another academic year: the class register follows. Promotion
+      // (unless overridden) records the year left and the year entered for
+      // every pupil, honours the third term's "Promoted To", and graduates
+      // the top class. See _enrolment.js.
+      const newYear = enrolment.currentYearId(db);
+      if (oldYear && newYear && Number(oldYear) !== Number(newYear)) {
+        const doPromote = plan.is_promotional && promote !== false;
+        const moved = enrolment.onCurrentYearChanged(db, oldYear, newYear, { promote: doPromote });
+        result.promoted = moved.promoted;
+        result.graduated = moved.graduated;
       }
 
       db.prepare("UPDATE settings SET value = ? WHERE key = 'term_last_migrated_to'").run(String(plan.target.id));

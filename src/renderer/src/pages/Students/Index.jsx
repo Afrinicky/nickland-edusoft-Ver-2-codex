@@ -7,6 +7,7 @@ import AttendanceRegister from './AttendanceRegister.jsx';
 import StudentsStatusTab from './StatusTab.jsx';
 import StudentsAdmissionsTab from './AdmissionsTab.jsx';
 import StudentsSheetTab from './SheetTab.jsx';
+import PromotionBanner from '../../components/PromotionBanner.jsx';
 
 // `need` is the permission a tab requires. Admissions creates pupils and the
 // Students Sheet rewrites them, so neither is a viewing tab: a Class Teacher
@@ -30,6 +31,7 @@ export default function StudentsIndex() {
   // A tab reached by a stale link or a dashboard shortcut, after the access
   // was withdrawn, must not stay open.
   const active = tabs.some(t => t.id === tab) ? tab : 'dashboard';
+  const [rosterVersion, setRosterVersion] = useState(0);
 
   return (
     <div className="students-module">
@@ -39,6 +41,8 @@ export default function StudentsIndex() {
           <div className="page-subtitle">Manage student records, admissions, and status</div>
         </div>
       </div>
+
+      <PromotionBanner onChanged={() => setRosterVersion(v => v + 1)} />
 
       <div className="tabs">
         {tabs.map(t => (
@@ -52,7 +56,7 @@ export default function StudentsIndex() {
         ))}
       </div>
 
-      <div className="tab-content">
+      <div className="tab-content" key={rosterVersion}>
         {active === 'dashboard'  && <StudentsDashboard onSwitchTab={setTab} />}
         {active === 'register'   && <AttendanceRegister />}
         {active === 'status'     && <StudentsStatusTab />}
