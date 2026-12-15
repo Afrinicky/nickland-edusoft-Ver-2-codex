@@ -54,6 +54,10 @@ body = ("BOOT FAILED: " + reason()).encode()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    # HTTP/1.1 with a length: Cloudflare's hop to the container does not
+    # reliably read an HTTP/1.0 answer that ends by closing the connection.
+    protocol_version = "HTTP/1.1"
+
     def _answer(self):
         self.send_response(503)
         self.send_header("content-type", "text/plain; charset=utf-8")
