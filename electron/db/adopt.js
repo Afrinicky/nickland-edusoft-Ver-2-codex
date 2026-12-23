@@ -45,6 +45,7 @@ const { SYNCED } = require('./sync_tables');
 const { SEED_IDENTITY, seedUid } = require('./seed_identity');
 const { uuidv7 } = require('../utils/uid');
 const syncContext = require('./sync_context');
+const { ACCESS_TABLES } = require('./modules');
 
 const RAN_KEY = 'cloud_adoption_completed_at';
 
@@ -166,6 +167,7 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
   // unattributed change to a school's user accounts (db/modules.js) — and the
   // accounts are part of what has to come across.
   const administrator = adoptingAdministrator(db);
+  report.vouched = vouchForAccounts(db);
   const insert = db.prepare(`
     INSERT INTO sync_journal
       (entry_uid, record_uid, table_name, op, after_json, device_id, user_id, source, happened_at)
@@ -222,6 +224,49 @@ function adopt(db, { onlyIfNeeded = true, batch = 2000 } = {}) {
   return report;
 }
 
+/** The local id of the account that activated this machine — the one person
+ *  here the cloud is known to recognise. Null until activation. */
+function pinnedAdministrator(db) {
+  try {
+    const pinned = db.prepare("SELECT value FROM settings WHERE key = 'cloud_administrator_uid'").get();
+    if (!pinned || !pinned.value) return null;
+    const row = db.prepare('SELECT id FROM users WHERE record_uid = ? AND is_active = 1').get(pinned.value);
+    return row ? row.id : null;
+  } catch (_) { return null; }
+}
+
+function neverSynced(db) {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'cloud_last_journal_at'").get();
+  return !(row && row.value);
+}
+
+/**
+ * The accounts made on this computer BEFORE it was connected.
+ *
+ * Those are already in the journal, so the pass above leaves them alone — and
+ * they name whoever was signed in here, usually an `admin` the cloud has never
+ * met. The cloud refuses a change to accounts from a stranger, and refuses the
+ * stranger's own account for the same reason, so nobody created on the desktop
+ * could sign in online. They are put in the name of the person who connected
+ * the computer, on the same reasoning as the rest of the adoption.
+ *
+ * Only before the first sync, and only entries about accounts and access.
+ * After it the cloud knows these people and each change keeps its own name.
+ */
+function vouchForAccounts(db) {
+  try {
+    if (!neverSynced(db)) return 0;
+    const administrator = pinnedAdministrator(db);
+    if (administrator == null) return 0;
+    const tables = [...ACCESS_TABLES];
+    return db.prepare(`
+      UPDATE sync_journal SET user_id = ?
+       WHERE pushed_at IS NULL AND (user_id IS NULL OR user_id <> ?)
+         AND table_name IN (${tables.map(() => '?').join(', ')})
+    `).run(administrator, administrator, ...tables).changes || 0;
+  } catch (_) { return 0; }
+}
+
 /**
  * The school's own administrator, as the person answerable for the adoption.
  *
@@ -243,13 +288,8 @@ function adoptingAdministrator(db) {
   // ago, and that person is a stranger to the cloud until this very pass
   // carries them up. Attributing the pass to them would be a chicken and its
   // egg, and the egg loses.
-  try {
-    const pinned = db.prepare("SELECT value FROM settings WHERE key = 'cloud_administrator_uid'").get();
-    if (pinned && pinned.value) {
-      const row = db.prepare('SELECT id FROM users WHERE record_uid = ? AND is_active = 1').get(pinned.value);
-      if (row) return row.id;
-    }
-  } catch (_) { /* fall through to the school's own ladder */ }
+  const pinned = pinnedAdministrator(db);
+  if (pinned != null) return pinned;
 
   try {
     const row = db.prepare(`
@@ -280,7 +320,8 @@ function completedAt(db) {
  * True for the school that has been running offline for months, false for a
  * desktop installed yesterday against a cloud school that already holds
  * everything. Asked of the pupil roll, because a school with pupils has a
- * history and a school without one does not.
+ * history and a school without one does not. Accounts made here before the
+ * first sync count too: a school may set up its logins before its pupils.
  */
 function needed(db) {
   if (completedAt(db)) return false;
@@ -288,7 +329,10 @@ function needed(db) {
     const pupils = db.prepare('SELECT COUNT(*) c FROM students').get().c;
     if (pupils > 0) return true;
     const staff = db.prepare('SELECT COUNT(*) c FROM staff').get().c;
-    return staff > 0;
+    if (staff > 0) return true;
+    const administrator = pinnedAdministrator(db);
+    return administrator != null && neverSynced(db)
+      && db.prepare('SELECT COUNT(*) c FROM users WHERE id <> ?').get(administrator).c > 0;
   } catch (_) { return false; }
 }
 
