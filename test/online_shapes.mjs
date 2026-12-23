@@ -18,6 +18,12 @@ ck('...and it has its place in the class', sheet.students[0].rank === 2);
 ck('a row with no marks yet has an empty set, not nothing',
   Object.keys(shape.asBroadsheet({ students: [{ student_id: 1 }] }).students[0].scores).length === 0);
 
+const card = shape.asReport({ subjects: [], attendance: { present: 23, absent: 7, marked: 32 } });
+ck('a report card knows how many days the register was marked', card.attendance.total === 32 && card.attendance.present === 23);
+ck('...and one with no register has no attendance to show', !shape.asReport({ subjects: [] }).attendance);
+ck("...and the office's own count is left alone",
+  shape.asReport({ subjects: [], attendance: { present: 1, total: 4, marked: 9 } }).attendance.total === 4);
+
 const pay = shape.asQuickPay(
   { students: [{ id: 1, today_status: 'paid' }, { id: 2 }, { id: 3 }] },
   { students: [{ id: 2, status: 'absent' }, { id: 3, status: 'present' }] });

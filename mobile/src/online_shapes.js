@@ -28,6 +28,7 @@ export const asReport = (r) => {
   return {
     ...r,
     summary,
+    attendance: r.attendance && { ...r.attendance, total: r.attendance.total ?? r.attendance.marked ?? 0 },
     grading_bands: r.grading_bands || r.bands || [],
     // A list of subjects with their marks apart becomes a list of marked
     // subjects, which is what the office sends.
