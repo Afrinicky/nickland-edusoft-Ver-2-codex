@@ -12,21 +12,19 @@
 // for what each one is FOR; this file is deliberately just the values.
 
 export const palette = {
-  // Violet, taken deep. The action colour. It used to be #5B3FE0 — the bright
-  // purple every generated interface reaches for, which is not what a school's
-  // paperwork looks like. Same hue family, most of the neon taken out: it reads
-  // as ink that happens to be violet. 600 is 9:1 on white, so one value works
-  // as a button fill AND as a text colour.
-  violet50:  '#F2F2FA',
-  violet100: '#E5E5F5',
-  violet200: '#CCCCEA',
-  violet300: '#A6A6DA',
-  violet400: '#7E7EC6',
-  violet500: '#5C5CB2',
-  violet600: '#3D3D9E',   // primary
-  violet700: '#313182',   // pressed
-  violet800: '#262664',
-  violet900: '#1A1A47',
+  // Violet. The action colour. 600 reads at 7.1:1 on white, so the same hue
+  // works as a button fill AND as a text colour — one value instead of two
+  // that drift apart.
+  violet50:  '#F4F2FE',
+  violet100: '#E9E4FD',
+  violet200: '#D5CBFB',
+  violet300: '#B8A6F7',
+  violet400: '#957CF1',
+  violet500: '#7455E9',
+  violet600: '#5B3FE0',   // primary
+  violet700: '#4A2FC7',   // pressed
+  violet800: '#3B259E',
+  violet900: '#2A1A6E',
 
   // Ink. Near-black with a violet cast, so text sits in the same family as the
   // accent rather than looking like it was pasted in from another design.
@@ -35,16 +33,16 @@ export const palette = {
   ink800: '#26263F',
   ink700: '#3A3A55',   // body                          9.6:1
   ink600: '#4C4C69',
-  ink500: '#5C5C73',   // muted — still passes as body  6.4:1
+  ink500: '#61617E',   // muted — still passes as body  5.6:1
   ink400: '#8A8AA3',   // DECORATION AND ICONS ONLY     3.4:1
   ink300: '#B4B4C8',
   ink200: '#D6D5E4',
 
-  line:      '#E3E3EB',
-  lineSoft:  '#EEEEF3',
+  line:      '#E7E5F2',
+  lineSoft:  '#F0EEF8',
   surface:   '#FFFFFF',
-  surfaceAlt:'#F9F9FB',
-  canvas:    '#F6F6F9',
+  surfaceAlt:'#FAF9FE',
+  canvas:    '#F5F4FB',
 
   // Judgement. Each of these means something; none is decorative. The 600s are
   // text as well as fills, so each clears 4.5:1 on white, on the canvas AND on
@@ -62,12 +60,13 @@ export const TOKEN_DEFAULTS = {
   primaryDark: palette.violet700,
   primarySoft: palette.violet50,
   primaryLine: palette.violet200,
+  hero:        palette.violet700,   // the coloured head of Home and sign-in on a phone
   accent:      palette.gold500,
   accentSoft:  palette.gold100,
 
   bg:         palette.canvas,
   card:       palette.surface,
-  surfaceAlt: palette.surfaceAlt,
+  surfaceAlt:'#FAF9FE',
 
   text:     palette.ink900,
   textSoft: palette.ink700,

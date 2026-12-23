@@ -23,13 +23,14 @@ import {
   Screen, Card, Section, Grid, StatCard, Heading, Title, Body, Muted, Micro,
   Button, Badge, ErrorNote, Skeleton, IconTile, EmptyState, ListRow, Divider,
   ProgressBar, Avatar, Crest, Toolbar, MenuRow,
+  ProgressRing,
 } from '../../ui';
 import { ContactSchool } from '../../actions';
-import { Appear, AppearList, Press, useCountUp } from '../../motion';
+import { Appear, Pop, Press, TabSlide } from '../../motion';
 import { Icon } from '../../icons';
 import { can } from '../../guard';
 import { useLayout } from '../../responsive';
-import { colors, spacing, type } from '../../theme';
+import { radius, motion, colors, spacing, type } from '../../theme';
 
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -149,90 +150,43 @@ export default function MyDay({ grid = null }) {
     }>
       <ErrorNote message={error} />
 
-      {/* The greeting sits on the page, not on a slab of colour. How far the day
-          has got is a line at the head of the day's own list rather than a
-          card of its own above it, saying the same thing twice. */}
-      <Appear distance={10}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: 2 }}>
-          <Avatar name={name || 'Teacher'} photo={profile?.photo} size={46} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={2} style={{ ...type.title, color: colors.text, fontSize: layout.isCompact ? 18 : 21, lineHeight: layout.isCompact ? 23 : 27 }}>
-              {greeting()}, {firstName(name)}
-            </Text>
-            <Muted numberOfLines={1} style={{ marginTop: 2 }}>
-              {now.toLocaleDateString('en-GB', {
-                weekday: layout.isCompact ? 'short' : 'long',
-                day: 'numeric',
-                month: layout.isCompact ? 'short' : 'long',
-              })}{data.term?.label ? ` · ${data.term.label}` : ''}
-            </Muted>
-          </View>
-          {hr?.has_staff && !clockedOut ? (
-            <Button
-              size="sm" variant={clockedIn ? 'outline' : 'primary'} full={false}
-              icon="clock" busy={clocking}
-              title={clockedIn ? 'Clock out' : 'Clock in'}
-              onPress={() => punch(clockedIn ? 'out' : 'in')}
-            />
-          ) : null}
-        </View>
-      </Appear>
+      <DayHead
+        name={name} photo={profile?.photo} now={now} term={data.term?.label}
+        pct={pct} done={doneCount} total={jobs.length}
+        next={jobs.find(j => j.state !== 'done')}
+        clock={hr?.has_staff && !clockedOut ? {
+          busy: clocking, title: clockedIn ? 'Clock out' : 'Clock in',
+          onPress: () => punch(clockedIn ? 'out' : 'in'),
+        } : null}
+      />
 
       {/* What today needs. Each row is a job, its state, and a way into it. */}
       {jobs.length > 0 && (
-        <Section
-          title="Today"
-          subtitle={doneCount === jobs.length ? 'Everything on the list is done.' : `${doneCount} of ${jobs.length} done`}
-          action={<Button size="sm" variant="ghost" title="Timetable" full={false} onPress={() => router.push('/app/academics?tab=timetable')} />}
-        >
-          <ProgressBar value={pct} />
-          <AppearList>
-            {jobs.map((j, i) => (
-              <ListRow
-                key={j.key}
-                icon={j.icon}
-                iconTone={j.state === 'done' ? 'success' : 'primary'}
-                title={j.label}
-                subtitle={j.note}
-                last={i === jobs.length - 1}
-                badge={
-                  j.state === 'done' ? <Badge tone="success" label="Done" icon="tick" />
-                    : j.state === 'doing' ? <Badge tone="warning" label="In progress" /> : null
-                }
-                onPress={j.href ? () => router.push(j.href) : j.onPress || undefined}
-              />
-            ))}
-          </AppearList>
+        <Section title="Today" style={layout.isPhone ? { marginTop: -(LAP + spacing.md) } : null}>
+          {/* Signing in for the day is the button in the head, above. */}
+          {jobs.filter(j => j.key !== 'clock').map((j, i, list) => (
+              <Appear key={j.key} delay={(i + 1) * motion.stagger}>
+                <ListRow
+                  icon={j.icon}
+                  iconTone={j.state === 'done' ? 'success' : 'primary'}
+                  title={j.label}
+                  subtitle={j.note}
+                  last={i === list.length - 1}
+                  badge={
+                    j.state === 'done' ? <Badge tone="success" label="Done" icon="tick" />
+                      : j.state === 'doing' ? <Badge tone="warning" label="In progress" /> : null
+                  }
+                  onPress={j.href ? () => router.push(j.href) : j.onPress || undefined}
+                />
+              </Appear>
+          ))}
         </Section>
       )}
 
-      {/* Today's lessons. The single most-asked question of the school day. */}
-      <Section
-        title="Today's lessons" icon="calendar"
-        subtitle={today ? today.label : 'Not a school day'}
-        action={<Button size="sm" variant="ghost" title="Full week" onPress={() => router.push('/app/academics?tab=timetable')} full={false} />}
-      >
-        {lessons.length === 0
-          ? <Muted>{timetable?.has_staff === false
-              ? "Your account isn't linked to a staff record, so there's no timetable to show. Ask the school office."
-              : 'No lessons scheduled today.'}</Muted>
-          : (
-            <AppearList>
-              {lessons.slice(0, 6).map((p, i, arr) => (
-                <ListRow
-                  key={i}
-                  icon="clock" iconTone="violet"
-                  title={p.subject_name || 'Lesson'}
-                  subtitle={[p.class_name, p.period_label].filter(Boolean).join(' · ')}
-                  last={i === arr.length - 1}
-                  right={<Text style={{ ...type.small, fontWeight: '700', color: colors.textSoft, fontVariant: ['tabular-nums'] }}>
-                    {p.start_time}–{p.end_time}
-                  </Text>}
-                />
-              ))}
-            </AppearList>
-          )}
-      </Section>
+      {/* Everything this account can open. */}
+      {grid}
+
+      <Week timetable={timetable} onFull={() => router.push('/app/academics?tab=timetable')} />
 
       {/* The school's numbers — last, and only the ones this account may see. */}
       {!data.denied && (
@@ -261,11 +215,6 @@ export default function MyDay({ grid = null }) {
         </Section>
       )}
 
-      {/* Everything this account can open. On a phone the day comes first and
-          the grid second: a teacher at ten past seven wants the register, not
-          a menu. The desktop reverses it, and draws the grid alone. */}
-      {grid}
-
       {/* The school itself, and a way to reach the office. */}
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' }}>
@@ -285,5 +234,134 @@ export default function MyDay({ grid = null }) {
         </Muted>
       )}
     </Screen>
+  );
+}
+
+// How far the first card rides up over the coloured head.
+const LAP = 34;
+
+/**
+ * The head of the day: who you are, and how far the day has got.
+ *
+ * On a phone it is the one block of colour in the app, joined to the bar above
+ * it, with the day's list riding up over its edge. On a tablet, where there is
+ * no bar to join, it is a card.
+ */
+function DayHead({ name, photo, now, term, pct, done, total, next, clock }) {
+  const layout = useLayout();
+  const phone = layout.isPhone;
+  return (
+    <View style={[
+      { backgroundColor: colors.hero },
+      phone
+        ? { marginHorizontal: -layout.gutter, marginTop: -layout.gutter, paddingHorizontal: layout.gutter + 4,
+            paddingTop: spacing.md, paddingBottom: LAP + spacing.xl,
+            borderBottomLeftRadius: 30, borderBottomRightRadius: 30 }
+        : { borderRadius: radius.xl, padding: spacing.xl },
+    ]}>
+      <Appear distance={10}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ ...type.small, color: 'rgba(255,255,255,0.86)' }}>
+              {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}{term ? ` · ${term}` : ''}
+            </Text>
+            <Text accessibilityRole="header" aria-level={2} numberOfLines={2} style={{ ...type.display, fontSize: 25, lineHeight: 31, color: '#fff', marginTop: 2 }}>
+              {greeting()}, {firstName(name)}
+            </Text>
+          </View>
+          <Avatar name={name || 'Teacher'} photo={photo} size={50} tone="chrome" />
+        </View>
+      </Appear>
+
+      {total > 0 ? (
+        <Appear distance={14} delay={90}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.lg }}>
+            <ProgressRing value={pct} size={58} thickness={6} tone="chrome" spoken="How much of today is done" />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ ...type.body, fontWeight: '600', color: '#fff' }}>
+                {done === total ? 'All done for today' : `${done} of ${total} done today`}
+              </Text>
+              {next ? (
+                <Text numberOfLines={1} style={{ ...type.small, color: 'rgba(255,255,255,0.86)', marginTop: 1 }}>Next: {next.label}</Text>
+              ) : null}
+            </View>
+            {clock ? (
+              <Press onPress={clock.busy ? undefined : clock.onPress} accessibilityRole="button">
+                <View style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  <Icon name="clock" size={17} color={colors.hero} />
+                  <Text style={{ ...type.small, fontSize: 14, fontWeight: '600', color: colors.hero }}>{clock.busy ? 'Saving…' : clock.title}</Text>
+                </View>
+              </Press>
+            ) : null}
+          </View>
+        </Appear>
+      ) : null}
+    </View>
+  );
+}
+
+/** The dates of this week's Monday to Friday; at a weekend, the week coming. */
+function weekDates() {
+  const d = new Date(); const day = d.getDay();
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (day === 0 ? 1 : day === 6 ? 2 : 1 - day));
+  return [0, 1, 2, 3, 4].map(i => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i));
+}
+
+/**
+ * The week as five days to tap, with the chosen day's lessons under it. The
+ * single most-asked question of the school day, and tomorrow's is the second.
+ */
+function Week({ timetable, onFull }) {
+  const dates = weekDates();
+  const today = new Date().getDay();
+  const [pick, setPick] = useState(today >= 1 && today <= 5 ? today : 1);
+  const day = (timetable?.days || []).find(d => d.value === pick);
+  const lessons = (day?.periods || []).filter(p => !p.is_break);
+
+  // Nobody to have lessons: an account in the office, not a teacher.
+  if (timetable?.has_staff === false) return null;
+
+  return (
+    <Section
+      title="Lessons"
+      action={<Button size="sm" variant="ghost" title="Full week" onPress={onFull} full={false} />}
+    >
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: spacing.sm }} accessibilityRole="tablist">
+        {dates.map((d, i) => {
+          const on = pick === i + 1;
+          return (
+            <Press key={i} onPress={() => setPick(i + 1)} style={{ flex: 1 }}
+              accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on}
+              accessibilityLabel={d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
+              <Pop on={on} from={0.9}>
+                <View style={{
+                  alignItems: 'center', paddingVertical: 9, borderRadius: radius.md, minHeight: 60,
+                  backgroundColor: on ? colors.primary : 'transparent',
+                }}>
+                  <Text style={{ ...type.micro, color: on ? '#fff' : colors.muted }}>{d.toLocaleDateString('en-GB', { weekday: 'short' })}</Text>
+                  <Text style={{ ...type.heading, fontSize: 17, color: on ? '#fff' : colors.text, fontVariant: ['tabular-nums'] }}>{d.getDate()}</Text>
+                  <View style={{ width: 4, height: 4, borderRadius: 2, marginTop: 1, backgroundColor: i + 1 === today ? (on ? '#fff' : colors.primary) : 'transparent' }} />
+                </View>
+              </Pop>
+            </Press>
+          );
+        })}
+      </View>
+      <TabSlide index={pick}>
+        {lessons.length === 0 ? <Muted style={{ paddingVertical: spacing.md }}>No lessons on this day.</Muted>
+          : lessons.map((p, i) => (
+            <View key={i} style={{ flexDirection: 'row', gap: spacing.md, paddingVertical: 10, borderBottomWidth: i === lessons.length - 1 ? 0 : 1, borderBottomColor: colors.borderSoft }}>
+              <View style={{ width: 46 }}>
+                <Text style={{ ...type.small, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] }}>{p.start_time}</Text>
+                <Text style={{ ...type.micro, fontWeight: '400', color: colors.muted, fontVariant: ['tabular-nums'] }}>{p.end_time}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ ...type.body, fontWeight: '600', color: colors.text }}>{p.subject_name || 'Lesson'}</Text>
+                <Muted numberOfLines={1}>{[p.class_name, p.period_label].filter(Boolean).join(' · ')}</Muted>
+              </View>
+            </View>
+          ))}
+      </TabSlide>
+    </Section>
   );
 }

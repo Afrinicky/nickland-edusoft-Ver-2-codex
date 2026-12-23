@@ -166,6 +166,9 @@ export default function TakePayment() {
                        message="Your account can see what is owed but not receipt a payment." />;
   }
 
+  // Not from here: say so in place of a form that cannot take anything.
+  if (elsewhere) return <LoadFailed error={elsewhere} />;
+
   const finder = (
     <Panel padded={false} title="Who is paying"
            subtitle={roll === null ? 'Looking…' : `${roll.length} pupil(s)${owing === 'owing' ? ' still owing' : ''}`}>
@@ -366,9 +369,6 @@ export default function TakePayment() {
       </View>
     );
   }
-
-  // Not from here: say so in place of a form that cannot take anything.
-  if (elsewhere) return <LoadFailed error={elsewhere} />;
 
   return (
     <View style={{ flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' }}>

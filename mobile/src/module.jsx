@@ -34,6 +34,7 @@ import { View, ScrollView, StyleSheet } from 'react-native';
 import { spacing } from './theme';
 import { useLayout } from './responsive';
 import { Embedded, EmptyState, TabRail } from './ui';
+import { TabSlide } from './motion';
 import { PageHead, TabStrip } from './desk';
 import { useModuleTab } from './appshell';
 import { useScreenTitle } from './shell';
@@ -70,8 +71,10 @@ export function ModulePage({ moduleKey, subtitle, actions, children }) {
         : <ChipTabs tabs={tabs} value={tab} onChange={setTab} gutter={layout.gutter} />}
 
       <Embedded>
+        <TabSlide index={Math.max(0, tabs.findIndex(t => t.id === tab))}>
         {body || <EmptyState icon="note" title="Nothing here yet"
                              message="This section has nothing to show for the current term." />}
+        </TabSlide>
       </Embedded>
     </>
   );

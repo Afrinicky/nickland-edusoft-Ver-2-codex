@@ -32,7 +32,9 @@ import {
 import { colors, palette, gradients, type, fontFamily, spacing, radius, shadow, motion, z } from './theme';
 import { useLayout, pageWidth } from './responsive';
 import { Icon } from './icons';
-import { Appear, Press, useEased, useReducedMotion, EASE_OUT } from './motion';
+import {
+  Appear, EASE_OUT, Pop, Press, useArrival, useCountUp, useEased, useReducedMotion,
+} from './motion';
 
 // ── gradients without a native dependency ───────────────────────────────────
 // The browser gets a real CSS gradient. The phone gets the base colour with a
@@ -177,12 +179,13 @@ export function Card({ children, style, tone, padded = true, onPress, elevated, 
     primary: { borderColor: colors.primaryLine, backgroundColor: colors.primarySoft },
   }[tone] || null;
 
+  const arriving = useArrival(!inside && !appear);
   const body = (
-    <View style={inside
+    <Animated.View style={inside
       ? [styles.cardFlat, toned && styles.cardTint, toned, style]
-      : [styles.card, elevated ? shadow.raised : shadow.rest, padded && styles.cardPad, toned, style]}>
+      : [styles.card, elevated ? shadow.raised : shadow.rest, padded && styles.cardPad, toned, style, arriving]}>
       <OnSurface>{children}</OnSurface>
-    </View>
+    </Animated.View>
   );
   const wrapped = onPress
     ? <Press onPress={onPress} accessibilityRole="button">{body}</Press>
@@ -243,11 +246,16 @@ const TILE_TONES = {
   chrome:  { bg: 'rgba(255,255,255,0.13)', fg: '#FFFFFF' },
 };
 
+const JUDGED = new Set(['success', 'danger', 'warning', 'chrome', 'neutral']);
+
 export function IconTile({ name, size = 38, tone = 'primary', color }) {
-  const t = TILE_TONES[tone] || TILE_TONES.primary;
+  const layout = useLayout();
+  // The school's colour on a phone, where a tile is what the eye finds first;
+  // grey on a desk, where there are forty rows of them. A judgement keeps its own.
+  const t = TILE_TONES[!layout.isDesktop && !JUDGED.has(tone) ? 'brand' : tone] || TILE_TONES.primary;
   return (
     <View style={{
-      width: size, height: size, borderRadius: radius.control,
+      width: size, height: size, borderRadius: Math.round(size * 0.32),
       backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     }}>
       <Icon name={name} size={Math.round(size * 0.52)} color={color || t.fg} />
@@ -928,7 +936,7 @@ export function DataTable({ columns, rows, keyExtractor, onRowPress, empty = 'No
     return (
       <View>
         {rows.map((r, i) => (
-          <StackRow key={key(r, i)} columns={columns} row={r}
+          <StackRow key={key(r, i)} order={i} columns={columns} row={r}
             last={i === rows.length - 1} onPress={onRowPress} />
         ))}
       </View>
@@ -999,9 +1007,9 @@ const TITLE_KEYS = /^(name|full_name|student|student_name|pupil|staff|staff_name
  * `phone: 'title' | 'value' | 'hide'`.
  */
 // A badge that says Active, or a class name, needs no word under it.
-const SELF_EVIDENT = /^(status|class_name|class|amount|state)$/;
+const SELF_EVIDENT = /^time$|^(status|class_name|class|amount|state)$/;
 
-function StackRow({ columns, row, onPress, last }) {
+function StackRow({ columns, row, onPress, last, order }) {
   const cells = columns
     .filter(c => c.phone !== 'hide')
     .map(c => ({ c, v: c.render ? c.render(row) : row[c.key] }))
@@ -1045,12 +1053,29 @@ function StackRow({ columns, row, onPress, last }) {
       ) : null}
     </View>
   );
-  return onPress ? <Press onPress={() => onPress(row)} accessibilityRole="button">{body}</Press> : body;
+  const shown = onPress ? <Press onPress={() => onPress(row)} accessibilityRole="button">{body}</Press> : body;
+  // The rows a person can see come in one after another; the hundredth does not.
+  return order < 10 ? <Appear delay={Math.min(order, motion.staggerMax) * motion.stagger}>{shown}</Appear> : shown;
 }
 
 const align = (a) => (a === 'right' ? 'flex-end' : a === 'center' ? 'center' : 'flex-start');
 
 // ── figures ─────────────────────────────────────────────────────────────────
+/**
+ * A figure that counts up to itself once: 140, GHS 36,770.00, 50%. Anything
+ * with words or two numbers in it ("0 of 12", "First Term") is left alone.
+ */
+function useFigure(value) {
+  const m = /^(GHS |-)?([\d,]+)(\.\d+)?(%)?$/.exec(String(value ?? ''));
+  const n = m ? Number((m[2] + (m[3] || '')).replace(/,/g, '')) : 0;
+  const at = useCountUp(n, { enabled: !!m && n > 0 });
+  if (!m || at === n) return value;
+  const places = m[3] ? m[3].length - 1 : 0;
+  const [whole, part] = at.toFixed(places).split('.');
+  const grouped = m[2].includes(',') || n < 1000 ? whole.replace(/\B(?=(\d{3})+$)/g, ',') : whole;
+  return `${m[1] || ''}${grouped}${part ? `.${part}` : ''}${m[4] || ''}`;
+}
+
 /** "0", "GHS 0.00", "0%", "—": a figure with nothing wrong with it. */
 const isNothing = (v) => v == null || !/[1-9]/.test(String(v));
 
@@ -1063,6 +1088,8 @@ const isNothing = (v) => v == null || !/[1-9]/.test(String(v));
  */
 export function StatCard({ label, value, tone, icon, note, action, extra, onPress, style }) {
   const inside = useContext(OnSurfaceCtx);
+  const layout = useLayout();
+  const shown = useFigure(value);
   const fg = isNothing(value) ? colors.text
     : tone === 'danger' ? colors.danger
     : tone === 'warning' ? colors.warning
@@ -1071,14 +1098,18 @@ export function StatCard({ label, value, tone, icon, note, action, extra, onPres
     <View style={[styles.stat, inside && styles.statFlat, style]}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
         <RNText numberOfLines={2} style={{ ...type.small, color: colors.muted, flexShrink: 1 }}>{label}</RNText>
-        {icon ? <Icon name={icon} size={17} color={colors.faint} /> : null}
+        {icon ? (!layout.isDesktop && !inside
+          ? <IconTile name={icon} size={32} />
+          : <Icon name={icon} size={17} color={colors.faint} />) : null}
       </View>
       <RNText
         // Shrinks to fit on a phone app. A browser cannot, so there it may wrap:
         // half an amount of money is worse than two lines of it.
         numberOfLines={Platform.OS === 'web' ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.6}
         style={{ ...type.numeric, fontSize: figureSize(value), lineHeight: 30, color: fg, marginTop: 4 }}
-      >{value}</RNText>
+        // Read out as it ends up, not as it counts.
+        accessibilityLabel={shown === value ? undefined : String(value)}
+      >{shown}</RNText>
       {note ? <RNText numberOfLines={2} style={{ ...type.micro, fontWeight: '400', color: colors.muted, marginTop: 2 }}>{note}</RNText> : null}
       {extra || null}
       {typeof action === 'string'
@@ -1103,7 +1134,9 @@ export function Grid({ children, min = 168, gap = spacing.md, columns, stagger =
   const layout = useLayout();
   const [width, setWidth] = useState(0);
   const items = React.Children.toArray(children).filter(Boolean);
-  const wanted = columns || layout.columns;
+  const most = columns || layout.columns;
+  // Four in a row of three leaves one on its own under them. Two and two.
+  const wanted = !columns && most === 3 && items.length === 4 ? 2 : most;
 
   const fit = width > 0 ? Math.max(1, Math.floor((width + gap) / (min + gap))) : wanted;
   const cols = Math.max(1, Math.min(wanted, fit, items.length || 1));
@@ -1171,7 +1204,7 @@ export function ProgressBar({ value, max = 100, tone = 'primary', height = 9, la
  * no such trap: each one is a bar placed by trigonometry, so what you compute
  * is exactly what is drawn, on a handset and in a browser alike.
  */
-export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'primary', label, segments = 44 }) {
+export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'primary', label, spoken, segments = 44 }) {
   const reduced = useReducedMotion();
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const fill = tone === 'success' ? colors.success : tone === 'danger' ? colors.danger
@@ -1208,7 +1241,7 @@ export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'prim
     <View
       style={{ width: size, height: size }}
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={spoken || label}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
     >
       {/* A browser draws the arc itself; the phone, with no SVG to draw it
@@ -1464,9 +1497,11 @@ export function CheckRow({ checked, onToggle, title, subtitle, right, avatar, di
       accessibilityRole="checkbox" accessibilityState={{ checked: !!checked, disabled: !!disabled }}
     >
       <View style={[styles.checkRow, checked && styles.checkRowOn, disabled && { opacity: 0.5 }]}>
-        <View style={[styles.box, checked && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-          {checked ? <Icon name="tick" size={13} color="#fff" /> : null}
-        </View>
+        <Pop on={!!checked}>
+          <View style={[styles.box, checked && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
+            {checked ? <Icon name="tick" size={13} color="#fff" /> : null}
+          </View>
+        </Pop>
         {avatar || null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <RNText numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>{title}</RNText>
@@ -1924,7 +1959,7 @@ const styles = StyleSheet.create({
 
   card: {
     backgroundColor: colors.card, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: colors.border,
+    borderWidth: 1, borderColor: colors.borderSoft,
   },
   cardFlat: { gap: spacing.sm },
   cardTint: { padding: spacing.md, borderRadius: radius.control, borderWidth: 1 },
@@ -2024,11 +2059,11 @@ const styles = StyleSheet.create({
   stackPair: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
   stackActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 3 },
 
-  statFlat: { borderWidth: 0, paddingHorizontal: 0, paddingVertical: 4, minHeight: 0, boxShadow: undefined, shadowOpacity: 0, elevation: 0 },
+  statFlat: { borderWidth: 0, paddingHorizontal: 0, paddingVertical: 4, minHeight: 0, shadowOpacity: 0, elevation: 0 },
   stat: {
     backgroundColor: colors.card, borderRadius: radius.md,
-    borderWidth: 1, borderColor: colors.border, paddingVertical: 14, paddingHorizontal: 14,
-    minHeight: 88, flexGrow: 1,
+    borderWidth: 1, borderColor: colors.borderSoft, paddingVertical: 14, paddingHorizontal: 14,
+    minHeight: 96, ...shadow.rest, flexGrow: 1,
   },
 
   badge: {
@@ -2051,7 +2086,7 @@ const styles = StyleSheet.create({
 
   tab: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 6, paddingHorizontal: 13, borderRadius: radius.control,
+    paddingVertical: 6, paddingHorizontal: 15, borderRadius: radius.pill,
     backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, minHeight: 34, ...EASE_WEB,
   },
   railLine: { borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -2060,7 +2095,7 @@ const styles = StyleSheet.create({
   railTab: {
     flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 11,
   },
-  railMark: { position: 'absolute', left: 0, bottom: 0, height: 2, borderRadius: 2, backgroundColor: colors.primary },
+  railMark: { position: 'absolute', left: 0, bottom: 0, height: 3, borderRadius: 3, backgroundColor: colors.primary },
   railArrow: {
     position: 'absolute', top: 0, bottom: 1, width: 40, justifyContent: 'center', alignItems: 'center',
     backgroundColor: colors.bg,

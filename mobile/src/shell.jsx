@@ -44,8 +44,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, gradients, type, spacing, radius, shadow, motion, z } from './theme';
 import { useLayout } from './responsive';
 import { Icon } from './icons';
-import { Avatar, Badge, Crest, Gradient, IconButton, Sheet, Heading, Muted, Micro } from './ui';
-import { Appear, Press, ScreenTransition, useReducedMotion, EASE_OUT } from './motion';
+import { IconTile, Avatar, Badge, Crest, Gradient, IconButton, Sheet, Heading, Muted, Micro } from './ui';
+import { useEased, Pop, Appear, Press, ScreenTransition, useReducedMotion, EASE_OUT } from './motion';
 import { groupModules } from './modules';
 import { useAuth } from './auth';
 import { useBranding } from './brand';
@@ -135,6 +135,7 @@ export function AppShell({ nav, title, school, pending = 0, children }) {
   const body = (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <TopBar
+        home={layout.nav === 'bottom' && active === 'home'}
         title={screenTitle || title || current?.label || nav.title}
         subtitle={schoolName}
         logo={brand.logo}
@@ -183,6 +184,7 @@ export function AppShell({ nav, title, school, pending = 0, children }) {
           onAction={actions.length ? () => setQuickOpen(true) : null}
           actionIcon={nav.actionIcon || 'plus'}
           actionLabel={nav.actionLabel || 'Quick action'}
+          actionOpen={quickOpen}
         />
         {drawer}
         {chat}
@@ -193,7 +195,7 @@ export function AppShell({ nav, title, school, pending = 0, children }) {
             <Appear key={a.key} delay={i * motion.stagger} distance={8}>
               <Press onPress={() => go(a.href)} accessibilityRole="button">
                 <View style={styles.quickRow}>
-                  <Icon name={a.icon} size={21} color={colors.primary} />
+                  <IconTile name={a.icon} size={42} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text numberOfLines={1} style={{ ...type.body, fontWeight: '600', color: colors.text }}>{a.label}</Text>
                     {a.hint ? <Muted numberOfLines={1}>{a.hint}</Muted> : null}
@@ -259,7 +261,7 @@ function SideItem({ item, on, labelled, onPress }) {
   return (
     <Press onPress={onPress} accessibilityRole="link" accessibilityState={{ selected: on }}>
       <View style={[styles.sideItem, !labelled && styles.railItem, on && styles.sideItemOn]}>
-        <Icon name={item.icon} size={19} color={on ? colors.primary : colors.muted} />
+        <Icon name={item.icon} size={labelled ? 20 : 21} color={on ? colors.primary : colors.muted} />
         {/* The rail names its icons too, underneath. Eleven unlabelled
             pictures down the side of a tablet is a guessing game. */}
         <Text numberOfLines={labelled ? 1 : 2} style={labelled ? {
@@ -373,16 +375,30 @@ function NavDrawer({
 }
 
 // ── the phone's bottom bar ──────────────────────────────────────────────────
-function BottomBar({ items, active, onGo, insets, onAction, actionIcon, actionLabel }) {
+//
+// One marker, which glides to whichever item is in force. It is the same soft
+// pill the drawer uses, so "you are here" is one shape in both places.
+function BottomBar({ items, active, onGo, insets, onAction, actionIcon, actionLabel, actionOpen }) {
+  const [width, setWidth] = useState(0);
+  const at = items.findIndex(i => i.key === active && i.key !== 'action');
+  const cell = items.length ? width / items.length : 0;
+  const x = useEased(at < 0 ? 0 : at * cell + (cell - MARK) / 2);
+  const turn = useEased(actionOpen ? 1 : 0);
   return (
-    <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 8) }]}
+      onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+      {width && at >= 0 ? (
+        <Animated.View pointerEvents="none" style={[styles.bottomMark, { transform: [{ translateX: x }] }]} />
+      ) : null}
       {items.map(i => {
         if (i.key === 'action') {
           return (
             <View key="action" style={styles.bottomAction}>
               <Press onPress={onAction} scaleTo={0.94} accessibilityRole="button" accessibilityLabel={actionLabel}>
                 <View style={styles.actionBtn}>
-                  <Icon name={actionIcon} size={22} color="#fff" weight="bold" />
+                  <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}>
+                    <Icon name={actionIcon} size={23} color="#fff" weight="bold" />
+                  </Animated.View>
                 </View>
               </Press>
             </View>
@@ -394,7 +410,9 @@ function BottomBar({ items, active, onGo, insets, onAction, actionIcon, actionLa
             key={i.key} accessibilityRole="tab" accessibilityState={{ selected: on }}
             style={styles.bottomItem} onPress={() => onGo(i.href)}
           >
-            <Icon name={i.icon} size={23} color={on ? colors.primary : colors.muted} />
+            <Pop on={on} from={0.78} style={styles.bottomIcon}>
+              <Icon name={i.icon} size={22} color={on ? colors.primary : colors.muted} />
+            </Pop>
             <Text numberOfLines={1} style={{
               ...type.micro, fontWeight: on ? '600' : '500',
               color: on ? colors.primary : colors.muted,
@@ -409,7 +427,7 @@ function BottomBar({ items, active, onGo, insets, onAction, actionIcon, actionLa
 }
 
 // ── the top bar ─────────────────────────────────────────────────────────────
-function TopBar({ title, subtitle, logo, pending, person, photo, onAccount, onChat, onMenu }) {
+function TopBar({ home, title, subtitle, logo, pending, person, photo, onAccount, onChat, onMenu }) {
   const layout = useLayout();
   const insets = useSafeAreaInsets();
   const phone = layout.nav === 'bottom';
@@ -417,27 +435,29 @@ function TopBar({ title, subtitle, logo, pending, person, photo, onAccount, onCh
     <View style={[
       styles.topBar,
       { paddingTop: (phone ? insets.top : 0) + 8, paddingHorizontal: phone ? spacing.sm : layout.gutter },
+      // On Home the bar and the greeting under it are one coloured head.
+      home && { backgroundColor: colors.hero, borderBottomColor: 'transparent' },
     ]}>
       {phone ? (
-        <IconButton name="menu" size={42} tone="plain" onPress={onMenu} label="Open the menu" />
+        <IconButton name="menu" size={42} tone="plain" color={home ? '#fff' : undefined} onPress={onMenu} label="Open the menu" />
       ) : null}
       <View style={{ flex: 1, minWidth: 0 }}>
-        {subtitle ? (
+        {subtitle && !home ? (
           <Text numberOfLines={1} style={{ ...type.micro, color: colors.muted }}>
             {subtitle}
           </Text>
         ) : null}
-        <Text accessibilityRole="header" aria-level={1} numberOfLines={1} style={{ ...type.title, fontSize: phone ? 18 : 20, lineHeight: 24, color: colors.text }}>
-          {title}
+        <Text accessibilityRole="header" aria-level={1} numberOfLines={1} style={{ ...type.title, fontSize: phone ? 18 : 20, lineHeight: 24, color: home ? '#fff' : colors.text }}>
+          {home ? subtitle : title}
         </Text>
       </View>
       {pending > 0 ? <Badge tone="data" icon="refresh" label={`${pending} waiting`} /> : null}
       {onChat ? (
-        <IconButton name="whatsapp" size={40} tone="plain" onPress={onChat} label="Message the school" />
+        <IconButton name="whatsapp" size={40} tone="plain" color={home ? '#fff' : undefined} onPress={onChat} label="Message the school" />
       ) : null}
       {/* On a phone the bar at the bottom has "Me"; the crest is what says whose
           school this is, so it takes the place a badge has on a uniform. */}
-      {phone ? <Crest logo={logo} name={subtitle} size={34} tone="light" /> : (
+      {phone ? <Crest logo={logo} name={subtitle} size={36} tone={home ? 'chrome' : 'light'} /> : (
         <TouchableOpacity onPress={onAccount} activeOpacity={0.8} style={{ marginLeft: spacing.xs }} accessibilityRole="button" accessibilityLabel="Your account">
           <Avatar name={person} photo={photo} size={40} />
         </TouchableOpacity>
@@ -445,6 +465,8 @@ function TopBar({ title, subtitle, logo, pending, person, photo, onAccount, onCh
     </View>
   );
 }
+
+const MARK = 56;
 
 const styles = StyleSheet.create({
   topBar: {
@@ -501,15 +523,22 @@ const styles = StyleSheet.create({
 
   bottomBar: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card,
-    borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 6,
+    borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8,
+    shadowColor: '#1B1740', shadowOpacity: 0.09, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 12,
   },
-  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 48 },
+  bottomMark: {
+    position: 'absolute', left: 0, top: 8, width: 56, height: 32, borderRadius: 16,
+    backgroundColor: colors.primarySoft,
+  },
+  bottomIcon: { height: 32, alignItems: 'center', justifyContent: 'center' },
+  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 50 },
   // In the bar, not perched on top of it. Raised half out of it, the half that
   // could be pressed was 28px tall and the rest of the circle did nothing.
   bottomAction: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   actionBtn: {
-    width: 48, height: 48, borderRadius: 14, backgroundColor: colors.primary,
+    width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primary,
     alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#1B1740', shadowOpacity: 0.22, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6,
   },
 
   quickRow: {

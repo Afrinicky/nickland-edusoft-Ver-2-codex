@@ -58,7 +58,7 @@ function ModuleGrid({ welcome = false }) {
   // The installed application lays the grid out in columns capped at
   // 1120px and centres it in the window. Cards that grow to fill a 27-inch
   // monitor stop looking like a menu and start looking like a wall.
-  const columns = layout.isDesktop ? 4 : layout.isTablet ? 4 : 3;
+  const columns = layout.isDesktop ? 4 : layout.isTablet ? 7 : 4;
 
   return (
     <View style={{ width: '100%' }}>
@@ -68,7 +68,7 @@ function ModuleGrid({ welcome = false }) {
           <Text style={styles.ask}>What would you like to do today?</Text>
         </View>
       ) : (
-        <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>All modules</Text>
+        <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>Modules</Text>
       )}
 
       <View style={[styles.grid, layout.isDesktop && styles.gridWide]}>
@@ -103,7 +103,7 @@ function ModuleGrid({ welcome = false }) {
 // One cell of the grid. `flexBasis` rather than a fixed width so the last row
 // of a short grid lines up with the rows above it instead of centring itself.
 function cellStyle(columns, isDesktop) {
-  return { flexGrow: 0, flexShrink: 0, flexBasis: `${100 / columns}%`, padding: isDesktop ? 7 : 4 };
+  return { flexGrow: 0, flexShrink: 0, flexBasis: `${100 / columns}%`, padding: isDesktop ? 7 : 2 };
 }
 
 /**
@@ -122,7 +122,7 @@ function ModuleCard({ module, onPress, compact = false }) {
     >
       <View style={[styles.card, compact && styles.cardCompact, hover && styles.cardHover]}>
         <View style={[styles.cardIcon, compact && styles.cardIconCompact]}>
-          <Icon name={module.icon} size={compact ? 24 : 22} color={colors.primary} />
+          <Icon name={module.icon} size={compact ? 25 : 22} color={colors.primary} />
         </View>
         {/* On a phone the short name: "Fees", not "Fees Management". Two
             words wrapping to two lines make a row of tiles ragged, and the
@@ -160,14 +160,15 @@ const styles = StyleSheet.create({
   },
   cardCompact: {
     flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-    gap: 8, minHeight: 92, paddingHorizontal: 6, paddingVertical: 12,
+    gap: 7, minHeight: 88, paddingHorizontal: 0, paddingVertical: 6,
+    backgroundColor: 'transparent', borderWidth: 0,
   },
   cardHover: { borderColor: colors.primaryLine, ...shadow.raised },
   cardIcon: {
     width: 40, height: 40, borderRadius: radius.control,
     backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center',
   },
-  cardIconCompact: { width: 26, height: 26, backgroundColor: 'transparent' },
+  cardIconCompact: { width: 58, height: 58, borderRadius: 19, backgroundColor: colors.card, ...shadow.rest },
   cardTitle: { ...type.heading, color: colors.text, fontSize: 15 },
   cardTitleCompact: { ...type.small, fontWeight: '500', textAlign: 'center', lineHeight: 16 },
   cardSub: { ...type.small, color: colors.muted, marginTop: 3 },

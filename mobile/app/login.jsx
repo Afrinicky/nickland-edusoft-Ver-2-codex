@@ -29,7 +29,7 @@ import {
 import { Appear } from '../src/motion';
 import { useBranding, useSkin } from '../src/brand';
 import { useLayout } from '../src/responsive';
-import { colors, spacing, type } from '../src/theme';
+import { radius, colors, spacing, type } from '../src/theme';
 
 // Shown in the desktop's paired-devices list, so it should read like the thing
 // the person is actually holding.
@@ -40,6 +40,7 @@ export default function Login() {
   const layout = useLayout();
   // The same colours the school will be in once they are through the door.
   useSkin(layout.isDesktop ? 'desk' : 'app');
+  const phone = layout.isPhone;
   const brand = useBranding();
   // Whose sign-in page this is. A parent opening a link should recognise their
   // child's school immediately; falling back to the product's own name is for
@@ -122,24 +123,31 @@ export default function Login() {
 
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled"
+      style={{ flex: 1, backgroundColor: phone ? colors.hero : colors.bg }} keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
-        flexGrow: 1, justifyContent: 'center', alignItems: 'center',
-        paddingHorizontal: spacing.lg, paddingVertical: spacing.xl,
+        flexGrow: 1, justifyContent: phone ? 'flex-end' : 'center', alignItems: 'center',
+        paddingHorizontal: phone ? 0 : spacing.lg, paddingVertical: phone ? 0 : spacing.xl,
       }}>
-        <View style={{ width: '100%', maxWidth: 400 }}>
+        <View style={phone ? { width: '100%', flexGrow: 1 } : { width: '100%', maxWidth: 400 }}>
 
           {/* The school, quietly. A crest and a name — no motto, no address,
               no strapline. The person already knows where they are. */}
-          <View style={{ alignItems: 'center', marginBottom: spacing.lg, gap: 10 }}>
-            <Crest logo={brand.logo} name={schoolName} size={60} />
+          <View style={phone
+            ? { alignItems: 'center', justifyContent: 'center', flexGrow: 1, minHeight: 210, paddingHorizontal: spacing.xl, gap: 14 }
+            : { alignItems: 'center', marginBottom: spacing.lg, gap: 10 }}>
+            <Crest logo={brand.logo} name={schoolName} size={phone ? 76 : 60} tone={phone ? 'chrome' : 'light'} />
             <Text numberOfLines={2} style={{
-              ...type.heading, fontSize: 18, lineHeight: 24, color: colors.text, textAlign: 'center',
+              ...type.heading, fontSize: phone ? 22 : 18, lineHeight: phone ? 28 : 24, color: phone ? '#fff' : colors.text, textAlign: 'center',
             }}>{schoolName}</Text>
           </View>
 
-          <Appear distance={12}>
-            <Card style={layout.isPhone ? null : { padding: 28 }}>
+          <Appear distance={phone ? 40 : 14}>
+            {/* On a phone the form is a sheet that rises from the bottom, where
+                a thumb is. Wider than that it is a card. */}
+            <Card appear={false} style={phone ? {
+              borderWidth: 0, borderRadius: 0, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+              paddingHorizontal: spacing.xl, paddingTop: 28, paddingBottom: spacing.xxl, minHeight: 430,
+            } : { padding: 28 }}>
               <View style={{ gap: spacing.md }}>
 
                 {stage === 'signin' && (

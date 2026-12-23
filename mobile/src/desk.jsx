@@ -30,7 +30,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, TextInput, Platform,
+  Animated, View, Text, ScrollView, StyleSheet, Pressable, TextInput, Platform,
 } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { colors, type, spacing, radius, shadow, motion } from './theme';
@@ -38,7 +38,7 @@ import { useLayout } from './responsive';
 import { ScreenBoundary } from './boundary';
 import { Icon } from './icons';
 import { Avatar, Crest, Embedded, IconButton, OnSurface, Sheet, Muted, StatCard, TabRail } from './ui';
-import { Appear } from './motion';
+import { Appear, useArrival } from './motion';
 import { activeModule, groupModules } from './modules';
 
 // The installed app's measurements, to the pixel where it matters.
@@ -443,8 +443,9 @@ function unwrap(node) {
 export function Panel({ title, subtitle, right, children, padded = true, style }) {
   const layout = useLayout();
   const stacked = layout.isPhone && !!title && !!right;
+  const arriving = useArrival();
   return (
-    <View style={[styles.panel, style]}>
+    <Animated.View style={[styles.panel, style, arriving]}>
       {(title || right) ? (
         <View style={[styles.panelHead, stacked && styles.panelHeadPhone]}>
           <View style={stacked ? null : { flex: 1, minWidth: 0 }}>
@@ -455,7 +456,7 @@ export function Panel({ title, subtitle, right, children, padded = true, style }
         </View>
       ) : null}
       <View style={padded ? { padding: spacing.lg } : null}><OnSurface>{children}</OnSurface></View>
-    </View>
+    </Animated.View>
   );
 }
 

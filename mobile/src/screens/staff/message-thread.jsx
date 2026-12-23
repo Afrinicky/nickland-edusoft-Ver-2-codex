@@ -77,7 +77,7 @@ function ThreadScreen() {
         {data === null ? <Card><Skeleton rows={4} /></Card> : (
           <>
             <Card padded>
-              <Text style={{ ...type.heading, color: colors.text }}>
+              <Text accessibilityRole="header" aria-level={2} style={{ ...type.heading, color: colors.text }}>
                 {data.thread?.subject || 'Conversation'}
               </Text>
               <Muted style={{ marginTop: 2 }}>

@@ -61,8 +61,8 @@ export default function Notices() {
             message="Nothing has been posted to parents or staff." /></Card>
         ) : (
           <Section title="Notices" icon="bell" subtitle="Newest first.">
-            {d.announcements.map((a) => (
-              <Card key={a.id}>
+            {d.announcements.map((a, i) => (
+              <Card key={a.id} style={i ? { borderTopWidth: 1, borderTopColor: colors.borderSoft, paddingTop: spacing.md, marginTop: spacing.md } : null}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>{a.title}</Text>

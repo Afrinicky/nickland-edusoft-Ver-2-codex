@@ -130,7 +130,7 @@ export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 // rounded choice button reads as a toy next to a school's own paperwork.
 // `pill` survives for the things that genuinely are round: a progress track,
 // an avatar, the dot on a notification.
-export const radius = { xs: 6, control: 8, sm: 8, md: 12, lg: 12, xl: 18, pill: 999 };
+export const radius = { xs: 8, control: 12, sm: 10, md: 16, lg: 18, xl: 28, pill: 999 };
 
 // ── elevation ───────────────────────────────────────────────────────────────
 // Three levels: resting, raised, floating. Borders do the structural work;
@@ -138,8 +138,8 @@ export const radius = { xs: 6, control: 8, sm: 8, md: 12, lg: 12, xl: 18, pill: 
 // everything floats has no hierarchy at all.
 export const shadow = {
   rest: {
-    shadowColor: '#1B1740', shadowOpacity: 0.04, shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 }, elevation: 1,
+    shadowColor: '#1B1740', shadowOpacity: 0.05, shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 }, elevation: 2,
   },
   raised: {
     shadowColor: '#1B1740', shadowOpacity: 0.08, shadowRadius: 16,
@@ -157,14 +157,14 @@ export const shadow = {
 export const motion = {
   fast:   120,
   base:   180,
-  medium: 260,
-  slow:   400,
+  medium: 320,
+  slow:   600,
   // cubic-bezier(0.16, 1, 0.3, 1) — the same curve the desktop CSS uses.
   easeOut: { x1: 0.16, y1: 1, x2: 0.3, y2: 1 },
   // How far apart the items of one list enter, and where staggering stops
   // being charming and starts being a wait.
-  stagger: 28,
-  staggerMax: 6,
+  stagger: 45,
+  staggerMax: 7,
 };
 
 // ── z-index ─────────────────────────────────────────────────────────────────

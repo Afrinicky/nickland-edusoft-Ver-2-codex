@@ -21,9 +21,9 @@ const lum = h => { const [r,g,b] = hex(h); return 0.2126*lin(r) + 0.7152*lin(g) 
 const ratio = (a,b) => { const [x,y] = [lum(a), lum(b)].sort((p,q)=>q-p); return (x+0.05)/(y+0.05); };
 
 const T = {
-  violet600:'#3D3D9E', violet700:'#313182',
-  ink900:'#14142B', ink700:'#3A3A55', ink500:'#5C5C73', ink400:'#8A8AA3',
-  surface:'#FFFFFF', surfaceAlt:'#F9F9FB', canvas:'#F6F6F9', violet50:'#F2F2FA', lineSoft:'#EEEEF3',
+  violet600:'#5B3FE0', violet700:'#4A2FC7',
+  ink900:'#14142B', ink700:'#3A3A55', ink500:'#61617E', ink400:'#8A8AA3',
+  surface:'#FFFFFF', surfaceAlt:'#FAF9FE', canvas:'#F5F4FB', violet50:'#F4F2FE', lineSoft:'#F0EEF8',
   green700:'#0B6B3C', green600:'#0F7A43', green100:'#DCF5E7',
   amber700:'#8A4B04', amber600:'#9E5604', amber100:'#FDF0D8',
   red700:'#9F262B', red600:'#BE2F35', red100:'#FDE4E5',

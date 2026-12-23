@@ -442,25 +442,25 @@ export function bottomBar(items, profile) {
 // so an action cannot outlive the screen behind it, and an account that may not
 // open a screen is never offered the shortcut to it.
 export const QUICK_ACTIONS = [
-  { key: 'register',  module: 'students',  tab: 'register',   need: 'edit',
+  { key: 'register',  icon: 'check', module: 'students',  tab: 'register',   need: 'edit',
     label: 'Take the register',        hint: "Mark today's class" },
-  { key: 'marks',     module: 'academics', tab: 'examscores', need: 'create',
+  { key: 'marks',     icon: 'chart', module: 'academics', tab: 'examscores', need: 'create',
     label: 'Enter exam marks',         hint: 'A class and a subject' },
-  { key: 'classwork', module: 'academics', tab: 'classscores',need: 'create',
+  { key: 'classwork', icon: 'layers', module: 'academics', tab: 'classscores',need: 'create',
     label: 'Enter class work',         hint: 'Assignments, tests and quizzes' },
   { key: 'collect',   module: 'canteen',   tab: 'quickpay',   need: 'create',
     label: 'Collect canteen money',    hint: "The morning's daily collection" },
-  { key: 'payment',   module: 'fees',      tab: 'payments',   need: 'create',
+  { key: 'payment',   icon: 'wallet', module: 'fees',      tab: 'payments',   need: 'create',
     label: 'Take a fee payment',       hint: 'Against a pupil’s bill, receipted' },
-  { key: 'bill',      module: 'fees',      tab: 'bills',      need: 'create',
+  { key: 'bill',      icon: 'note', module: 'fees',      tab: 'bills',      need: 'create',
     label: 'Generate bills',           hint: 'A whole class, from a template' },
-  { key: 'admit',     module: 'students',  tab: 'admissions', need: 'create',
+  { key: 'admit',     icon: 'user', module: 'students',  tab: 'admissions', need: 'create',
     label: 'Admit a pupil',            hint: 'A name, a class, and a number is issued' },
-  { key: 'expense',   module: 'finance',   tab: 'expenses',   need: 'create',
+  { key: 'expense',   icon: 'payroll', module: 'finance',   tab: 'expenses',   need: 'create',
     label: 'Record an expense',        hint: 'Somebody else approves it' },
-  { key: 'homework',  module: 'academics', tab: 'homework',   need: 'create',
+  { key: 'homework',  icon: 'book', module: 'academics', tab: 'homework',   need: 'create',
     label: 'Set homework',             hint: 'For one of your classes' },
-  { key: 'notice',    module: 'notifications', tab: 'compose', need: 'create',
+  { key: 'notice',    icon: 'bell', module: 'notifications', tab: 'compose', need: 'create',
     label: 'Post a notice',            hint: 'Every parent and every teacher sees it' },
 ];
 
@@ -470,7 +470,7 @@ export function quickActions(profile, features = {}) {
   return QUICK_ACTIONS
     .filter(a => open.has(a.module) && allows(profile, moduleByKey(a.module).module, a.need))
     .map(a => ({ ...a, href: `${moduleByKey(a.module).href}?tab=${a.tab}`,
-                 icon: moduleByKey(a.module).icon }));
+                 icon: a.icon || moduleByKey(a.module).icon }));
 }
 
 // ── grouping, for the drawer and the rail ───────────────────────────────────

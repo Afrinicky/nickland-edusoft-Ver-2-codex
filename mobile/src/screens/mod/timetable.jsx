@@ -98,10 +98,10 @@ function MyWeek({ token }) {
                   keyExtractor={(r, i) => `${day.value}-${i}`}
                   columns={[
                     { key: 'period_label', label: 'Period', width: 150 },
-                    { key: 'time', label: 'Time', width: 140,
+                    { key: 'time', label: 'Time', width: 140, phone: 'value',
                       render: (r) => `${r.start_time || ''}–${r.end_time || ''}` },
                     { key: 'class_name', label: 'Class', width: 170 },
-                    { key: 'subject_name', label: 'Subject' },
+                    { key: 'subject_name', label: 'Subject', phone: 'title' },
                   ]}
                   rows={(day.periods || []).filter(p => !p.is_break)} />
               )}
