@@ -80,7 +80,9 @@ function kebab(k) { return k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()); }
 // (success is green because it is green) and are fixed.
 export const gradients = {
   chrome:  [v('grad-chrome-a', palette.ink950), v('grad-chrome-b', '#2A2160')],
-  brand:   [v('grad-brand-a', palette.violet700), v('grad-brand-b', palette.violet500)],
+  // Two neighbouring shades, not two colours: enough to stop a large fill
+  // looking printed on, too little to be noticed as a gradient.
+  brand:   [v('grad-brand-a', palette.violet700), v('grad-brand-b', palette.violet600)],
   violet:  [v('grad-brand-a', palette.violet600), v('grad-brand-b', palette.violet400)],
   gold:    [v('grad-gold-a', palette.gold600), v('grad-gold-b', palette.gold400)],
   data:    [palette.teal600, palette.violet500],
@@ -102,27 +104,33 @@ export const fontFamily = IS_WEB ? `var(--nk-font, ${FONT_STACK})` : FONT_STACK;
 const face = { fontFamily };
 
 // Six sizes and nothing between them.
+//
+// Three weights: 400 to read, 600 to name a thing, 700 for a heading or a
+// figure. Everything used to be 700 or 800, and a page where every line is
+// bold has no emphasis left to give. `micro` is 12 and set in sentence case —
+// small spaced-out capitals are the hardest thing on a phone to read and were
+// sitting above almost every value in the app.
 export const type = {
-  display: { ...face, fontSize: 30, fontWeight: '800', letterSpacing: -0.7, lineHeight: 36 },
-  title:   { ...face, fontSize: 22, fontWeight: '800', letterSpacing: -0.45, lineHeight: 28 },
-  heading: { ...face, fontSize: 17, fontWeight: '700', letterSpacing: -0.2, lineHeight: 23 },
-  body:    { ...face, fontSize: 15, fontWeight: '500', lineHeight: 21.5 },
-  small:   { ...face, fontSize: 13, fontWeight: '500', lineHeight: 18.5 },
-  micro:   { ...face, fontSize: 11, fontWeight: '700', letterSpacing: 0.5, lineHeight: 14 },
+  display: { ...face, fontSize: 28, fontWeight: '700', letterSpacing: -0.5, lineHeight: 34 },
+  title:   { ...face, fontSize: 21, fontWeight: '700', letterSpacing: -0.3, lineHeight: 27 },
+  heading: { ...face, fontSize: 16, fontWeight: '600', letterSpacing: -0.1, lineHeight: 22 },
+  body:    { ...face, fontSize: 15, fontWeight: '400', lineHeight: 22 },
+  small:   { ...face, fontSize: 13, fontWeight: '400', lineHeight: 18.5 },
+  micro:   { ...face, fontSize: 12, fontWeight: '500', letterSpacing: 0, lineHeight: 16 },
   // Figures — a balance, a mark, a count. Tabular so columns line up.
-  numeric: { ...face, fontSize: 24, fontWeight: '800', letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
+  numeric: { ...face, fontSize: 24, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
 };
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 
-// Soft, not round. A card is 20, a row inside it is 12, a button is 14.
+// Crisp, not round. A card is 12 and everything you press is 8, so a control
+// sits inside a card with its corners parallel to it.
 // `control` is the shape of anything you press that is not a card: a tab, a
-// segment, a chip in a filter strip. It matches the medium Button's 14 closely
-// enough to read as one family and is deliberately NOT a lozenge — a fully
+// segment, a chip in a filter strip. It is the Button's own radius, and is deliberately NOT a lozenge — a fully
 // rounded choice button reads as a toy next to a school's own paperwork.
 // `pill` survives for the things that genuinely are round: a progress track,
 // an avatar, the dot on a notification.
-export const radius = { xs: 8, control: 10, sm: 12, md: 16, lg: 20, xl: 28, pill: 999 };
+export const radius = { xs: 8, control: 12, sm: 10, md: 16, lg: 18, xl: 28, pill: 999 };
 
 // ── elevation ───────────────────────────────────────────────────────────────
 // Three levels: resting, raised, floating. Borders do the structural work;
@@ -130,12 +138,12 @@ export const radius = { xs: 8, control: 10, sm: 12, md: 16, lg: 20, xl: 28, pill
 // everything floats has no hierarchy at all.
 export const shadow = {
   rest: {
-    shadowColor: '#1B1740', shadowOpacity: 0.04, shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 }, elevation: 1,
+    shadowColor: '#1B1740', shadowOpacity: 0.05, shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 }, elevation: 2,
   },
   raised: {
-    shadowColor: '#1B1740', shadowOpacity: 0.08, shadowRadius: 20,
-    shadowOffset: { width: 0, height: 6 }, elevation: 4,
+    shadowColor: '#1B1740', shadowOpacity: 0.08, shadowRadius: 16,
+    shadowOffset: { width: 0, height: 4 }, elevation: 4,
   },
   floating: {
     shadowColor: '#100C2A', shadowOpacity: 0.22, shadowRadius: 36,
@@ -149,14 +157,14 @@ export const shadow = {
 export const motion = {
   fast:   120,
   base:   180,
-  medium: 260,
-  slow:   400,
+  medium: 320,
+  slow:   600,
   // cubic-bezier(0.16, 1, 0.3, 1) — the same curve the desktop CSS uses.
   easeOut: { x1: 0.16, y1: 1, x2: 0.3, y2: 1 },
   // How far apart the items of one list enter, and where staggering stops
   // being charming and starts being a wait.
   stagger: 45,
-  staggerMax: 8,
+  staggerMax: 7,
 };
 
 // ── z-index ─────────────────────────────────────────────────────────────────

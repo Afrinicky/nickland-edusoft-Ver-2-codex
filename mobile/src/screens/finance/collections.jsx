@@ -75,7 +75,7 @@ export default function Collections() {
     <OfficeScreen state={state} skeleton={6}>
       {receipt ? (
         <Card tone="success">
-          <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+          <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
             Receipt {receipt.receipt_number}
           </Text>
           <Muted>{cedis(receipt.amount)} recorded. Write the number on the slip.</Muted>
@@ -119,7 +119,7 @@ export default function Collections() {
                   { key: 'payment_method', label: 'How', width: 120 },
                   { key: 'amount', label: 'Amount', align: 'right', width: 128, render: (r) => (
                     <Text style={{
-                      ...type.small, fontWeight: '800', fontVariant: ['tabular-nums'],
+                      ...type.small, fontWeight: '700', fontVariant: ['tabular-nums'],
                       color: r.is_reversed ? colors.faint : colors.success,
                       textDecorationLine: r.is_reversed ? 'line-through' : 'none',
                     }}>{cedis(r.amount)}</Text>
@@ -137,7 +137,7 @@ export default function Collections() {
         <ErrorNote message={error} />
         {chosen ? (
           <Card tone="primary">
-            <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>{chosen.name}</Text>
+            <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>{chosen.name}</Text>
             <Muted>{`${chosen.class_name || ''} · ${chosen.index_number || ''}`}</Muted>
             <Text style={{ ...type.small, marginTop: 6, fontWeight: '700',
                            color: chosen.balance > 0 ? colors.danger : colors.success }}>

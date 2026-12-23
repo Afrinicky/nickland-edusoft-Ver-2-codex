@@ -12,7 +12,8 @@ import { View, Text } from 'react-native';
 import { useAuth } from '../../auth';
 import { api } from '../../api';
 import { useOfficeClasses } from '../../pickers';
-import { cedis, shortDate } from '../../office';
+import { LoadFailed, cedis, shortDate } from '../../office';
+import { dateLabel } from '../../dash';
 import {
   Select, SearchField, DataTable, Muted, Badge, Button, ErrorNote, Loading, Field,
 } from '../../ui';
@@ -58,6 +59,7 @@ export default function PaymentRegister() {
   const [q, setQ] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [elsewhere, setElsewhere] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [printing, setPrinting] = useState(false);
 
@@ -82,7 +84,11 @@ export default function PaymentRegister() {
           q: q.trim() || undefined,
         });
         if (live) setData(r);
-      } catch (e) { if (live) { setError(e.message); setData({ payments: [], total: 0, count: 0 }); } }
+      } catch (e) {
+        if (!live) return;
+        if (e.hostOnly) setElsewhere(e);
+        else { setError(e.message); setData({ payments: [], total: 0, count: 0 }); }
+      }
     }, 200);
     return () => { live = false; clearTimeout(id); };
   }, [token, from, to, purposes.join(','), classId, method, q]);
@@ -118,6 +124,8 @@ export default function PaymentRegister() {
     finally { setPrinting(false); }
   }
 
+  if (elsewhere) return <LoadFailed error={elsewhere} />;
+
   if (receipt) {
     return (
       <Panel>
@@ -134,7 +142,8 @@ export default function PaymentRegister() {
       <StatRow>
         <Stat index={0} label="Taken" icon="wallet" tone="success"
               value={cedis(data?.total || 0)}
-              note={from || to ? `${from || 'the beginning'} → ${to || 'today'}`
+              note={from && from === to ? dateLabel(from)
+                : from || to ? `${from ? dateLabel(from) : 'The beginning'} to ${to ? dateLabel(to) : 'today'}`
                 : 'every payment on record'} />
         <Stat index={1} label="Receipts" icon="check" tone="primary"
               value={String(data?.count || 0)}
@@ -159,10 +168,10 @@ export default function PaymentRegister() {
             {range === 'custom' ? (
               <>
                 <View style={{ minWidth: 140 }}>
-                  <Field label="" value={from || ''} onChangeText={setFrom} placeholder="From (YYYY-MM-DD)" />
+                  <Field label="" accessibilityLabel="From" value={from || ''} onChangeText={setFrom} date />
                 </View>
                 <View style={{ minWidth: 140 }}>
-                  <Field label="" value={to || ''} onChangeText={setTo} placeholder="To (YYYY-MM-DD)" />
+                  <Field label="" accessibilityLabel="To" value={to || ''} onChangeText={setTo} date />
                 </View>
               </>
             ) : null}
@@ -232,7 +241,7 @@ export default function PaymentRegister() {
                 { key: 'amount', label: 'Amount', align: 'right', width: 120,
                   render: (r) => (
                     <Text style={{
-                      ...type.small, fontWeight: '700', color: '#15803D',
+                      ...type.small, fontWeight: '600', color: colors.text,
                       fontVariant: ['tabular-nums'],
                     }}>{cedis(r.amount)}</Text>
                   ) },

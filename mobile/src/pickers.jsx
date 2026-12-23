@@ -133,7 +133,7 @@ function inSchoolOrder(classes) {
 }
 
 export function ClassPicker({ classes, value, onChange, label = 'Class', hint,
-                              placeholder = 'Which class?', emptyMessage }) {
+                              placeholder = 'Which class?', emptyMessage, last }) {
   // A field that says it is loading, rather than a line of text that is then
   // replaced by a field — the form keeps its height and nothing jumps.
   if (classes === null) {
@@ -147,7 +147,7 @@ export function ClassPicker({ classes, value, onChange, label = 'Class', hint,
     );
   }
   return (
-    <Select
+    <Select last={last}
       label={label} value={value} onChange={onChange} hint={hint}
       icon="users" placeholder={placeholder} title="Choose a class"
       groups={levelGroups(classes)}
@@ -213,13 +213,12 @@ export function DateStepper({ label = 'Date', value, onChange }) {
   return (
     <View style={{ marginBottom: spacing.md }}>
       <Field
-        label={label} value={value} onChangeText={onChange}
-        placeholder="YYYY-MM-DD" maxLength={10} icon="calendar" style={{ marginBottom: 8 }}
+        label={label} value={value} onChangeText={onChange} date style={{ marginBottom: 8 }}
       />
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button size="sm" variant="outline" title="◀ Previous day" onPress={() => shift(-1)} />
-        <Button size="sm" variant="outline" title="Today" onPress={() => onChange(todayISO())} />
-        <Button size="sm" variant="outline" title="Next day ▶" onPress={() => shift(1)} />
+        <Button size="sm" variant="outline" title="Previous" icon="back" accessibilityLabel="Previous day" full={false} onPress={() => shift(-1)} />
+        <Button size="sm" variant="outline" title="Today" full={false} onPress={() => onChange(todayISO())} />
+        <Button size="sm" variant="outline" title="Next" iconRight="chevron" accessibilityLabel="Next day" full={false} onPress={() => shift(1)} />
       </View>
     </View>
   );

@@ -15,18 +15,37 @@ import { useScreenTitle } from '../../shell';
 import { api, money } from '../../api';
 import { FilePicker, canPickFiles } from '../../filepick';
 import {
-  Screen, Card, Section, Title, Heading, Body, Muted, Micro, Button, Badge, Avatar,
+  Screen, Card, Section, Title, Muted, Micro, Button, Badge, Avatar,
   ErrorNote, InfoNote, Flash, Skeleton, EmptyState, ListRow, Grid, StatCard,
-  KeyValue, ProgressBar, Divider, Gradient, IconTile, Hero, HeroStat, Toolbar, Sheet, Tabs,
+  KeyValue, ProgressBar, Toolbar, Sheet, Tabs,
   Field, TextArea, Select, DateField,
 } from '../../ui';
 import { useBranding } from '../../brand';
+import { dateLabel } from '../../dash';
 import { PrintButton } from '../../actions';
 
 import { Bars, Meter, DayStrip, toneForScore } from '../../charts';
 import { whatsappHref, telHref, open as openLink } from '../../contact';
 import { useLayout } from '../../responsive';
 import { colors, palette, gradients, spacing, radius, shadow, type } from '../../theme';
+
+// "25 Oct 2017", not "2017-10-25".
+const longDate = (v) => (v ? dateLabel(v) : null);
+
+/**
+ * Who to ring. The desktop answers with a list; the online school answers with
+ * the pupil's own columns, and this screen told a teacher "no guardian contacts
+ * are recorded" about a child whose mother's number was in the same reply.
+ */
+function contactsOf(data, s) {
+  if ((data.guardians || []).length) return data.guardians;
+  return [
+    { relation: 'Mother', name: s.mother_name, contact: s.mother_contact },
+    { relation: 'Father', name: s.father_name, contact: s.father_contact },
+    { relation: s.guardian_relationship || 'Guardian', name: s.guardian_name, contact: s.guardian_contact },
+    { relation: 'In an emergency', name: s.emergency_contact_name, contact: s.emergency_contact_phone },
+  ].filter(g => g.name || g.contact);
+}
 
 function StudentScreen() {
   const { id } = useLocalSearchParams();
@@ -96,6 +115,7 @@ function StudentScreen() {
 
   const s = data.student;
   const att = data.attendance || {};
+  const guardians = contactsOf(data, s);
   const rate = att.total ? Math.round(((att.present || 0) / att.total) * 100) : null;
 
   // The office's own documents, fetched rather than rebuilt — a report card
@@ -107,29 +127,24 @@ function StudentScreen() {
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Flash success={saved} onClear={() => setSaved(null)} />
 
-      <Hero
-        crest={<Avatar name={s.name} photo={s.photo} size={layout.isPhone ? 58 : 72} tone="chrome" ring />}
-        eyebrow={data.term?.label || 'This term'}
-        title={s.name}
-        subtitle={[s.index_number, s.class_name, s.gender].filter(Boolean).join('  ·  ')}
-        right={layout.isPhone ? null : (
-          <View style={{ gap: spacing.sm }}>
-            {data.summary?.average_score != null
-              ? <HeroStat label="Average" value={Number(data.summary.average_score).toFixed(1)}
-                  note={data.summary.class_rank ? `Position ${data.summary.class_rank}` : undefined} />
-              : null}
-            {rate != null ? <HeroStat label="Attendance" value={`${rate}%`} /> : null}
-          </View>
-        )}
-      />
-
-      {/* Everything a teacher is asked for at the gate, in one row: the child's
-          report card and their profile sheet, both printed from here. */}
+      {/* Who this is, and everything a teacher is asked for at the gate: the
+          report card and the profile sheet, both printed from here. */}
       <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md }}>
+          <Avatar name={s.name} photo={s.photo} size={layout.isPhone ? 60 : 72} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Title>{s.name}</Title>
+            <Muted style={{ marginTop: 2 }}>{[s.class_name, s.index_number].filter(Boolean).join(' · ')}</Muted>
+          </View>
+          {s.status && s.status !== 'Active' ? <Badge tone="warning" label={s.status} /> : null}
+        </View>
         <Toolbar>
-          {/* The face on the register, the report card and the receipt. It is
-              taken on a phone at admission, and until this it had to be moved
-              onto the office PC before anybody could attach it. */}
+          <PrintButton fetch={fetchProfile} title="Print profile" />
+          {report && (report.subjects || []).length ? (
+            <PrintButton fetch={fetchReport} title="Print report card" />
+          ) : null}
+          {/* The face on the register, the report card and the receipt, taken on
+              a phone at admission. */}
           {canPickFiles && can(profile, 'students', 'edit') ? (
             <FilePicker
               label={s.photo ? 'Replace photograph' : 'Add a photograph'}
@@ -140,20 +155,16 @@ function StudentScreen() {
                 await load();
               }} />
           ) : null}
-          <PrintButton fetch={fetchProfile} title="Print profile" />
-          {report && (report.subjects || []).length ? (
-            <PrintButton fetch={fetchReport} title="Print report card" variant="subtle" />
-          ) : null}
           <Button
-            size="sm" variant="ghost" icon="award" title="Report & remarks" full={false}
+            size="sm" variant="ghost" title="Report and remarks" full={false}
             onPress={() => router.push('/app/academics?tab=results')}
           />
         </Toolbar>
       </Card>
 
       <Grid min={150}>
-        <StatCard label="Days present" value={att.present ?? '—'} tone="success" icon="check" />
-        <StatCard label="Days absent" value={att.absent ?? '—'} tone={att.absent ? 'danger' : undefined} icon="alert" />
+        {att.present != null ? <StatCard label="Days present" value={att.present} icon="check" /> : null}
+        {att.absent != null ? <StatCard label="Days absent" value={att.absent} tone={att.absent ? 'danger' : undefined} icon="alert" /> : null}
         {rate != null ? <StatCard label="Attendance" value={`${rate}%`} tone={rate >= 90 ? 'success' : rate >= 75 ? 'warning' : 'danger'} icon="chart" /> : null}
         {data.summary?.average_score != null ? (
           <StatCard label="Term average" value={String(data.summary.average_score)} tone="data" icon="award"
@@ -163,15 +174,16 @@ function StudentScreen() {
 
       {/* Contacts first: it is the thing most often needed in a hurry. */}
       <Section title="Who to contact" icon="phone">
-        {(data.guardians || []).length === 0
+        {guardians.length === 0
           ? <Muted>No guardian contacts are recorded for this pupil.</Muted>
-          : (data.guardians || []).map((g, i) => (
+          : guardians.map((g, i) => (
               <ListRow
                 key={i} icon="user" iconTone="violet"
                 title={g.name || g.relation}
-                subtitle={g.name ? g.relation : null}
-                right={g.contact ? (
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                subtitle={[g.name ? g.relation : null, g.contact].filter(Boolean).join(' · ')}
+                last={i === guardians.length - 1}
+                actions={g.contact ? (
+                  <>
                     <Button
                       size="sm" variant="subtle" title="Call" icon="phone" full={false}
                       onPress={() => openLink(telHref(g.contact))}
@@ -181,9 +193,8 @@ function StudentScreen() {
                       onPress={() => openLink(whatsappHref(g.contact,
                         `Good day. This is ${s.class_name || 'the class'} teacher at ${brand.school?.name || 'school'}, about ${s.name}.`))}
                     />
-                  </View>
+                  </>
                 ) : null}
-                meta={<Muted>{g.contact}</Muted>}
               />
             ))}
       </Section>
@@ -192,13 +203,13 @@ function StudentScreen() {
         <KeyValue items={[
           { label: 'Index number', value: s.index_number },
           { label: 'Class', value: s.class_name },
-          { label: 'Date of birth', value: s.date_of_birth },
+          { label: 'Date of birth', value: longDate(s.date_of_birth) },
           { label: 'Age', value: s.age },
           { label: 'Gender', value: s.gender },
           { label: 'Denomination', value: s.denomination },
           { label: 'Lives at', value: s.place_of_residence || s.street_address },
           { label: 'Digital address', value: s.digital_address },
-          { label: 'Admitted', value: s.admission_date || s.admission_year },
+          { label: 'Admitted', value: longDate(s.admission_date) || s.admission_year },
           { label: 'Status', value: s.status },
         ]} />
       </Section>
@@ -252,7 +263,7 @@ function StudentScreen() {
               key={h.id ?? i} icon="book"
               iconTone={h.status === 'submitted' ? 'success' : h.status === 'missing' ? 'danger' : 'primary'}
               title={h.title}
-              subtitle={[h.subject_name, h.due_date ? `Due ${h.due_date}` : null].filter(Boolean).join(' · ')}
+              subtitle={[h.subject_name, h.due_date ? `Due ${longDate(h.due_date)}` : null].filter(Boolean).join(' · ')}
               right={h.marks != null ? <Badge tone="info" label={`${h.marks}${h.max_marks ? `/${h.max_marks}` : ''}`} /> : null}
             />
           ))}
@@ -265,8 +276,8 @@ function StudentScreen() {
             <View style={{ marginBottom: spacing.md }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
                 <Muted>School fees</Muted>
-                <Text style={{ ...type.body, fontWeight: '800', color: data.fees.balance > 0 ? colors.danger : colors.success }}>
-                  {money(data.fees.balance)}{data.fees.balance > 0 ? ' owing' : ' — clear'}
+                <Text style={{ ...type.body, fontWeight: '700', color: data.fees.balance > 0 ? colors.danger : colors.success }}>
+                  {money(data.fees.balance)}{data.fees.balance > 0 ? ' owing' : ', all paid'}
                 </Text>
               </View>
               <ProgressBar
@@ -279,7 +290,7 @@ function StudentScreen() {
           {data.canteen ? (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <Muted>Canteen — {data.canteen.unpaid_days} unpaid day{data.canteen.unpaid_days === 1 ? '' : 's'}</Muted>
-              <Text style={{ ...type.body, fontWeight: '800', color: data.canteen.amount_owed > 0 ? colors.danger : colors.success }}>
+              <Text style={{ ...type.body, fontWeight: '700', color: data.canteen.amount_owed > 0 ? colors.danger : colors.success }}>
                 {money(data.canteen.amount_owed)}
               </Text>
             </View>

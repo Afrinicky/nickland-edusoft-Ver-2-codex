@@ -20,7 +20,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, RefreshControl } from 'react-native';
 import { useAuth } from './auth';
 import { can } from './guard';
-import { Card, InfoNote, Muted, Screen, ErrorNote, Skeleton } from './ui';
+import { Button, Card, EmptyState, InfoNote, Muted, Screen, ErrorNote, Skeleton } from './ui';
 import { colors, spacing, type } from './theme';
 
 /**
@@ -59,17 +59,44 @@ export function useOffice(load, deps = []) {
            control: <RefreshControl refreshing={refreshing} onRefresh={refresh} /> };
 }
 
-/** A screen's standard body: the error, then the skeleton, then the content. */
-export function OfficeScreen({ state, skeleton = 5, children, footer }) {
+/**
+ * A screen's standard body: the skeleton, then the content — or, when the load
+ * failed, what went wrong and a way to try it again.
+ *
+ * The content used to be drawn under the error with nothing in it, and a money
+ * screen with nothing in it says GHS 0.00 all the way down. A zero is a claim.
+ * `partial` is for a screen whose other half loads on its own and is still
+ * worth showing when this half fails.
+ */
+export function OfficeScreen({ state, skeleton = 5, partial = false, children, footer }) {
+  const failed = !!state.error && state.data === undefined;
   return (
     <Screen refreshControl={state.control} footer={footer}>
-      {state.error ? (
+      {state.error && (!failed || partial) ? (
         state.error.hostOnly
           ? <HostOnlyNote message={state.error.message} />
           : <ErrorNote message={state.error.message} />
       ) : null}
-      {state.data === null ? <Card><Skeleton rows={skeleton} height={52} /></Card> : children}
+      {state.data === null ? <Card><Skeleton rows={skeleton} height={52} /></Card>
+        : failed && !partial ? <LoadFailed error={state.error} retry={state.reload} />
+          : children}
     </Screen>
+  );
+}
+
+/** The whole of a screen that could not be loaded. */
+export function LoadFailed({ error, retry }) {
+  const elsewhere = !!error?.hostOnly;
+  return (
+    <Card>
+      <EmptyState
+        icon={elsewhere ? 'pin' : 'alert'}
+        title={elsewhere ? "This is done on the school's own computer" : 'This could not be loaded'}
+        message={error?.message}
+        action={elsewhere || !retry ? null
+          : <Button title="Try again" variant="outline" icon="refresh" onPress={retry} />}
+      />
+    </Card>
   );
 }
 

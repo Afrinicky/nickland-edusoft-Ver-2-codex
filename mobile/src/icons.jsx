@@ -18,8 +18,19 @@
 // `size` and `color`. Stroke weight scales with the box, so a 16px icon in a
 // pill and a 26px icon in the sidebar both look drawn by the same hand.
 
+//
+// ── In a browser, real strokes ──────────────────────────────────────────────
+//
+// That trade was right for the phone and wrong for the browser, where SVG is
+// not a dependency at all — it is the platform. Rectangles and border-trick
+// triangles cannot join a curve to a corner, so half the set read as blobs: a
+// house with its roof slipped off, a chevron in two pieces. A browser now
+// draws PATHS, below: one 24-unit grid, one stroke weight, round caps, no
+// fills except dots. The phone keeps the drawn set, and both take the same
+// names, so no caller knows which one it got.
+
 import React from 'react';
-import { View } from 'react-native';
+import { View, Platform } from 'react-native';
 
 const S = (size) => Math.max(1.4, Math.round(size / 12));   // stroke weight
 
@@ -447,14 +458,106 @@ const DRAW = {
   </>),
 };
 
+// Each entry is one or more path strings on a 24 x 24 grid, stroked, never
+// filled. A dot is a zero-length line with a round cap, so it scales with the
+// stroke rather than needing a fill of its own.
+const PATHS = {
+  home: ['M3.5 10.8 12 3.6l8.5 7.2', 'M5.6 9.2V19a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4V9.2', 'M9.8 20.2v-5.4a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v5.4'],
+  grid: ['M4.8 3.8h4.4a1 1 0 0 1 1 1v4.4a1 1 0 0 1-1 1H4.800a1 1 0 0 1-1-1V4.800a1 1 0 0 1 1-1Z', 'M14.8 3.800h4.400a1 1 0 0 1 1 1v4.400a1 1 0 0 1-1 1h-4.400a1 1 0 0 1-1-1V4.800a1 1 0 0 1 1-1Z', 'M4.8 13.800h4.400a1 1 0 0 1 1 1v4.400a1 1 0 0 1-1 1H4.800a1 1 0 0 1-1-1v-4.400a1 1 0 0 1 1-1Z', 'M14.8 13.800h4.400a1 1 0 0 1 1 1v4.400a1 1 0 0 1-1 1h-4.400a1 1 0 0 1-1-1v-4.400a1 1 0 0 1 1-1Z'],
+
+  users: ['M9 11.200a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.200Z', 'M2.8 19.600c.3-3.1 2.9-5.2 6.2-5.200s5.9 2.1 6.2 5.2', 'M15.8 4.400a3.3 3.3 0 0 1 0 6.4', 'M17.8 14.800c2 .7 3.3 2.4 3.5 4.8'],
+  user: ['M12 11.600a3.9 3.9 0 1 0 0-7.8 3.9 3.9 0 0 0 0 7.800Z', 'M4.8 20.200c.4-3.5 3.4-5.6 7.2-5.600s6.8 2.1 7.2 5.6'],
+  badge: ['M6.4 5.800h11.200A1.9 1.9 0 0 1 19.5 7.700v10.900a1.9 1.9 0 0 1-1.9 1.900H6.400a1.9 1.9 0 0 1-1.9-1.900V7.700a1.9 1.9 0 0 1 1.9-1.900Z', 'M10 5.800V3.600h4v2.2', 'M12 13.200a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M8.6 17.200c.5-1.3 1.8-2 3.4-2s2.9.7 3.4 2'],
+
+  check: ['M6 3.800h12A2.2 2.2 0 0 1 20.2 6v12a2.2 2.2 0 0 1-2.2 2.200H6A2.2 2.2 0 0 1 3.8 18V6A2.2 2.2 0 0 1 6 3.800Z', 'm8 12.3 2.8 2.800L16.2 9.4'],
+  tick: ['m4.8 12.6 4.7 4.700L19.4 7'],
+  list: ['M9.6 6.200h10.6', 'M9.6 12h10.6', 'M9.6 17.800h10.6', 'm3.6 6.2.9.9 1.7-1.9', 'm3.6 12 .9.9 1.7-1.9', 'm3.6 17.8.9.9 1.7-1.9'],
+
+  chart: ['M4 20.200h16', 'M6.6 16.800v-4.6', 'M12 16.800V5', 'M17.4 16.800V9'],
+  trend: ['m3.8 16.8 5.4-5.6 3.7 3.6 7-7.2', 'M15.4 7.400h4.700v4.7'],
+  layers: ['m12 3.6 8.6 4.500L12 12.6 3.4 8.1 12 3.600Z', 'm3.8 12.2 8.2 4.3 8.2-4.3', 'm3.8 16.2 8.2 4.3 8.2-4.3'],
+  award: ['M12 14.400a5.3 5.3 0 1 0 0-10.6 5.3 5.3 0 0 0 0 10.600Z', 'm8.9 13.5-1.3 6.9 4.4-2.3 4.4 2.3-1.3-6.9'],
+  cap: ['M12 4.6 2.6 9.2 12 13.800l9.4-4.600L12 4.600Z', 'M6.4 11.200v4.900c1.5 1.5 3.4 2.2 5.6 2.200s4.1-.7 5.6-2.200v-4.9', 'M21.4 9.200v5.4'],
+
+  book: ['M5 5.800A2 2 0 0 1 7 3.800h12v13H7a2 2 0 0 0-2 2V5.800Z', 'M5 18.600a1.8 1.8 0 0 0 1.8 1.800H19v-3.6', 'M9 8h6'],
+  note: ['M7 3.600h7.200L18.8 8v10.600a1.8 1.8 0 0 1-1.8 1.800H7a1.8 1.8 0 0 1-1.8-1.800V5.400A1.8 1.8 0 0 1 7 3.600Z', 'M14 3.800V8.200h4.6', 'M8.6 12.400h6.8', 'M8.6 16h4.6'],
+  calendar: ['M5.8 5.200h12.400a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5.800a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2Z', 'M3.8 10h16.4', 'M8.2 3.400v3.4', 'M15.8 3.400v3.4', 'M8.2 14h.01', 'M12 14h.01', 'M15.8 14h.01'],
+  clock: ['M12 20.400a8.4 8.4 0 1 0 0-16.8 8.4 8.4 0 0 0 0 16.800Z', 'M12 7.400V12l3.2 2'],
+
+  wallet: ['M17.6 7.200V5.600a1.4 1.4 0 0 0-1.4-1.400H6a2.2 2.2 0 0 0-2.2 2.200v11.200A2.2 2.2 0 0 0 6 19.800h12.200a2 2 0 0 0 2-2V9.200a2 2 0 0 0-2-2H6.2', 'M20.2 11.400h-3.800a2.1 2.1 0 0 0 0 4.200h3.8', 'M16.6 13.500h.01'],
+  cash: ['M4.6 6.200h14.800a1.4 1.4 0 0 1 1.4 1.400v8.800a1.4 1.4 0 0 1-1.4 1.400H4.600a1.4 1.4 0 0 1-1.4-1.400V7.600a1.4 1.4 0 0 1 1.4-1.400Z', 'M12 14.600a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.200Z', 'M6.6 12h.01', 'M17.4 12h.01'],
+  payroll: ['M6 3.800h12a1.4 1.4 0 0 1 1.4 1.400v15.200l-2.5-1.5-2.4 1.5-2.5-1.5-2.5 1.5-2.4-1.5-2.5 1.500V5.200A1.4 1.4 0 0 1 6 3.800Z', 'M8.6 8.400h6.8', 'M8.6 12.200h6.8'],
+  bus: ['M6.2 4.200h11.600a2 2 0 0 1 2 2v9.600a1.6 1.6 0 0 1-1.6 1.600H5.800a1.6 1.6 0 0 1-1.6-1.600V6.200a2 2 0 0 1 2-2Z', 'M4.2 11.400h15.6', 'M12 4.400v6.8', 'M7.6 14.400h.01', 'M16.4 14.400h.01', 'M7 17.600v2.2', 'M17 17.600v2.2'],
+  bowl: ['M3.6 11.600h16.800a8.4 8.4 0 0 1-5.2 7.700v1.100H8.800v-1.100a8.4 8.4 0 0 1-5.2-7.700Z', 'M9 8.400c-.9-1 .9-2 0-3.4', 'M12.4 8.400c-.9-1 .9-2 0-3.4', 'M15.8 8.400c-.9-1 .9-2 0-3.4'],
+  box: ['m12 3.4 8 4.400v8.400l-8 4.4-8-4.400V7.800l8-4.400Z', 'm4.2 8 7.8 4.300L19.8 8', 'M12 12.300v8.1'],
+
+  chat: ['M6 4.400h12a2.2 2.2 0 0 1 2.2 2.200v7.600a2.2 2.2 0 0 1-2.2 2.200h-6.400L7 20.200v-3.800H6a2.2 2.2 0 0 1-2.2-2.200V6.600A2.2 2.2 0 0 1 6 4.400Z', 'M8.2 10.400h.01', 'M12 10.400h.01', 'M15.8 10.400h.01'],
+  whatsapp: ['M12 4a8 8 0 0 0-6.9 12L4 20l4.1-1.100A8 8 0 1 0 12 4Z', 'M8.8 10.400h6.4', 'M8.8 13.600h4'],
+  bell: ['M6.2 10a5.8 5.8 0 0 1 11.6 0c0 5 2 6.4 2 6.400H4.200s2-1.4 2-6.400Z', 'M10 19.400a2.2 2.2 0 0 0 4 0'],
+  send: ['M20.4 3.8 3.6 10.200l6.6 2.9 2.9 6.7 7.3-16Z', 'm10.2 13.1 4.4-4.3'],
+  mail: ['M5.2 5.400h13.600a1.8 1.8 0 0 1 1.8 1.800v9.600a1.8 1.8 0 0 1-1.8 1.800H5.200a1.8 1.8 0 0 1-1.8-1.800V7.200a1.8 1.8 0 0 1 1.8-1.800Z', 'm3.8 7.4 8.2 5.6 8.2-5.6'],
+  phone: ['M8 3.800H5.600a1.8 1.8 0 0 0-1.8 2c.7 7.6 6.8 13.7 14.4 14.400a1.8 1.8 0 0 0 2-1.800V16l-4.2-1.7-2 2a12.8 12.8 0 0 1-6.3-6.300l2-2L8 3.800Z'],
+
+  gear: ['M12 15.200a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.400Z', 'M10.3 3.600h3.400l.5 2.5 1.7 1 2.4-.9 1.7 3-1.9 1.700v2.200l1.9 1.7-1.7 3-2.4-.9-1.7 1-.5 2.500h-3.400l-.5-2.5-1.7-1-2.4.9-1.7-3 1.9-1.700v-2.200L4 9.200l1.7-3 2.4.9 1.7-1 .5-2.500Z'],
+  logout: ['M10 20.200H6a2 2 0 0 1-2-2V5.800a2 2 0 0 1 2-2h4', 'M15.6 16.4 20 12l-4.4-4.4', 'M19.8 12H9.6'],
+  search: ['M10.8 17.600a6.8 6.8 0 1 0 0-13.6 6.8 6.8 0 0 0 0 13.600Z', 'm15.8 15.8 4.4 4.4'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  close: ['m6 6 12 12', 'M18 6 6 18'],
+  chevron: ['m9.2 5.6 6.4 6.4-6.4 6.4'],
+  back: ['M19.6 12H4.6', 'm10.8 5.8-6.2 6.2 6.2 6.2'],
+  arrow: ['M4.4 12h15', 'm13.2 5.8 6.2 6.2-6.2 6.2'],
+  filter: ['M4 6.600h16', 'M7 12h10', 'M10 17.400h4'],
+  menu: ['M4 6.600h16', 'M4 12h16', 'M4 17.400h16'],
+  refresh: ['M19.8 11.400A8 8 0 0 0 5.6 7.200L4 9', 'M4 4.600V9h4.4', 'M4.2 12.600a8 8 0 0 0 14.2 4.200L20 15', 'M20 19.400V15h-4.4'],
+  download: ['M12 4v11', 'm7.4 10.8 4.6 4.4 4.6-4.4', 'M4.4 19.800h15.2'],
+  print: ['M7.4 8.600V3.800h9.200v4.8', 'M7.4 17H5.600a1.8 1.8 0 0 1-1.8-1.800v-4.800a1.8 1.8 0 0 1 1.8-1.800h12.800a1.8 1.8 0 0 1 1.8 1.800v4.800a1.8 1.8 0 0 1-1.8 1.800h-1.8', 'M7.4 13.800h9.200v6.400H7.400v-6.400Z'],
+
+  alert: ['M10.5 4.7 3.2 17.400a1.7 1.7 0 0 0 1.5 2.600h14.600a1.7 1.7 0 0 0 1.5-2.600L13.5 4.700a1.7 1.7 0 0 0-3 0Z', 'M12 9.400v4.2', 'M12 16.700h.01'],
+  shield: ['M12 3.6 5 6.200v5.400c0 4.4 2.9 7.4 7 8.8 4.1-1.4 7-4.4 7-8.800V6.200l-7-2.600Z', 'm9.2 11.9 2 2 3.7-3.9'],
+  lock: ['M6.6 10.800h10.800a1.6 1.6 0 0 1 1.6 1.600v6.200a1.6 1.6 0 0 1-1.6 1.600H6.600A1.6 1.6 0 0 1 5 18.600v-6.200a1.6 1.6 0 0 1 1.6-1.600Z', 'M8.2 10.600V7.800a3.8 3.8 0 0 1 7.6 0v2.8'],
+  eye: ['M2.8 12S6 5.8 12 5.8 21.2 12 21.2 12 18 18.2 12 18.2 2.8 12 2.8 12Z', 'M12 14.800a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.600Z'],
+  pin: ['M12 20.600s6.8-5.5 6.8-10.600a6.8 6.8 0 0 0-13.6 0c0 5.1 6.8 10.6 6.8 10.600Z', 'M12 12.400a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.800Z'],
+  school: ['m12 3.6 8.4 4.600H3.600L12 3.600Z', 'M5.4 8.400v11.8', 'M18.6 8.400v11.8', 'M3.6 20.200h16.8', 'M10 20v-4.400h4V20', 'M9.2 12h.01', 'M14.8 12h.01'],
+  crown: ['m3.8 7.6 3.9 3.600L12 5l4.3 6.2 3.9-3.6-1.5 9.200H5.300L3.8 7.600Z', 'M5.4 20h13.2'],
+  sparkle: ['M12 3.800c.7 4.7 3.5 7.5 8.2 8.2-4.7.7-7.5 3.5-8.2 8.2-.7-4.7-3.5-7.5-8.2-8.2 4.7-.7 7.5-3.5 8.2-8.200Z'],
+  spark: ['M12 14.400a5.3 5.3 0 1 0 0-10.6 5.3 5.3 0 0 0 0 10.600Z', 'm8.9 13.5-1.3 6.9 4.4-2.3 4.4 2.3-1.3-6.9', 'M12 9.100h.01'],
+};
+
+// The stroke is set in the icon's own pixels, not scaled with the box: a 16px
+// icon in a button and a 24px one in the bottom bar sit beside text of nearly
+// the same weight, and have to look it.
+function strokeFor(size, weight) {
+  const px = size <= 14 ? 1.5 : size <= 20 ? 1.7 : size <= 28 ? 1.9 : 2.1;
+  return ((px + (weight === 'bold' ? 0.4 : 0)) * 24) / size;
+}
+
+function SvgIcon({ paths, size, color, weight }) {
+  return React.createElement('svg', {
+    width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+    stroke: 'currentColor', strokeWidth: strokeFor(size, weight),
+    strokeLinecap: 'round', strokeLinejoin: 'round',
+    // Decoration: whatever is beside it, or the button's own label, says it.
+    'aria-hidden': true, focusable: 'false',
+    style: { display: 'block', color },
+  }, paths.map((d, i) => React.createElement('path', { key: i, d })));
+}
+
 /**
  * A single icon.
  *
  * @param {string} name   one of the keys in DRAW
  * @param {number} size   the square it is drawn in (default 22)
  * @param {string} color  inherited like text colour
+ * @param {string} weight 'bold' for the one that says "you are here"
  */
-export function Icon({ name, size = 22, color = '#0B1220', style }) {
+export function Icon({ name, size = 22, color = '#0B1220', style, weight }) {
+  if (Platform.OS === 'web' && PATHS[name]) {
+    return (
+      <Box size={size} style={style}>
+        <SvgIcon paths={PATHS[name]} size={size} color={color} weight={weight} />
+      </Box>
+    );
+  }
   const draw = DRAW[name];
   if (!draw) return <Box size={size} style={style} />;
   return <Box size={size} style={style}>{draw({ size, color })}</Box>;

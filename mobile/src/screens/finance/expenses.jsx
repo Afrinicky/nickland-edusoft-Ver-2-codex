@@ -80,7 +80,7 @@ export default function Expenses() {
                       render: (r) => String(r.category).replace(/_/g, ' ') },
                     { key: 'n', label: 'Entries', align: 'right', width: 84 },
                     { key: 'total', label: 'Total', align: 'right', width: 128,
-                      render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                      render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                                                     fontVariant: ['tabular-nums'] }}>{cedis(r.total)}</Text> },
                   ]}
                   rows={d.categories} />
@@ -112,7 +112,7 @@ export default function Expenses() {
                       ? <Badge label={r.approved_by_name} tone="success" />
                       : <Badge label="Waiting" tone="warning" />) },
                   { key: 'amount', label: 'Amount', align: 'right', width: 124,
-                    render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                    render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                                                   fontVariant: ['tabular-nums'] }}>{cedis(r.amount)}</Text> },
                 ]}
                 rows={d.records} />

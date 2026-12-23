@@ -24,7 +24,7 @@ import { useRouter } from 'expo-router';
 import { api } from '../../api';
 import { AsOf, OfficeScreen, cedis, useOffice } from '../../office';
 import {
-  Card, Section, Grid, StatCard, ListRow, Muted, EmptyState, ProgressBar, Button, Badge,
+  Card, Section, Grid, StatCard, ListRow, Muted, EmptyState, ProgressBar, Button, Badge, PageTitle,
 } from '../../ui';
 import {
   MetricCard, MetricRow, SectionCard, DashRow, IncomeExpenseChart, CollectionDonut,
@@ -72,7 +72,6 @@ export default function AdminOverview() {
 function FullDashboard({ d, overview, router }) {
   const m = d.metrics || {};
   const charts = d.charts || {};
-  const school = d.school || {};
 
   // The one thing the desktop cannot show and this can: what is sitting in
   // somebody's queue. It is drawn above the figures because it is the only
@@ -81,14 +80,9 @@ function FullDashboard({ d, overview, router }) {
 
   return (
     <View style={{ width: '100%' }}>
-      <View style={{ marginBottom: 4 }}>
-        <Text style={styles.schoolName}>{school.name || 'The school'}</Text>
-        {school.motto ? <Text style={styles.schoolMotto}>{school.motto}</Text> : null}
-      </View>
-
       {waiting ? (
         <Card tone="warning" onPress={() => router.push('/app/staff?tab=leave')}>
-          <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+          <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
             {waiting} thing{waiting === 1 ? '' : 's'} waiting on you
           </Text>
           <Muted>
@@ -187,17 +181,13 @@ function PlainSummary({ d, router }) {
   const waiting = (d?.approvals?.leave || 0) + (d?.approvals?.lesson_notes || 0);
   return (
     <>
-      <Card tone="primary">
-        <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
-          {d.school?.name || 'The school'}
-        </Text>
-        <Muted>{d.term ? d.term.label : 'No term is running'}</Muted>
+      <PageTitle sub={d.term ? d.term.label : 'No term is running'}>
         {d.stale ? <AsOf at={d.updated_at} /> : null}
-      </Card>
+      </PageTitle>
 
       {waiting ? (
         <Card tone="warning" onPress={() => router.push('/app/staff?tab=leave')}>
-          <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+          <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
             {waiting} thing{waiting === 1 ? '' : 's'} waiting on you
           </Text>
           <Muted>
@@ -239,7 +229,6 @@ function PlainSummary({ d, router }) {
           </Grid>
           <Card>
             <ProgressBar value={d.fees.collection_rate} max={100}
-              tone={d.fees.collection_rate >= 75 ? 'success' : d.fees.collection_rate >= 40 ? 'warning' : 'danger'}
               label={`${d.fees.collection_rate}% of what was billed`} />
           </Card>
         </Section>
@@ -251,7 +240,7 @@ function PlainSummary({ d, router }) {
             {d.by_class.map((c, i) => (
               <ListRow key={c.id} title={c.name}
                 subtitle={c.short_code}
-                right={<Text style={{ ...type.small, fontWeight: '800',
+                right={<Text style={{ ...type.small, fontWeight: '700',
                                       fontVariant: ['tabular-nums'], color: colors.text }}>
                   {c.pupils}</Text>}
                 last={i === d.by_class.length - 1} />
@@ -285,8 +274,3 @@ function PlainSummary({ d, router }) {
     </>
   );
 }
-
-const styles = {
-  schoolName: { ...type.display, fontSize: 24, color: colors.primary, letterSpacing: -0.3 },
-  schoolMotto: { ...type.body, fontSize: 14, color: colors.accent, fontWeight: '600', fontStyle: 'italic', marginTop: 2 },
-};

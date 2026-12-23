@@ -150,6 +150,13 @@ export function chosenOnly(settings = {}) {
   return out;
 }
 
+/** The same colour, taken down until white text on it is 4.5:1 or better. */
+export function underWhite(hex) {
+  let c = hex;
+  for (let i = 0; i < 20 && 1.05 / (luminance(c) + 0.05) < 4.5; i++) c = darken(c, 0.08);
+  return c;
+}
+
 /**
  * The full token set for a skin plus whatever the school has configured.
  *
@@ -180,6 +187,7 @@ export function deriveTokens(skinName = 'app', settings = {}) {
     'primary-dark': darken(primary, 0.15),
     'primary-soft': lighten(primary, 0.92),
     'primary-line': lighten(primary, 0.78),
+    hero: underWhite(darken(primary, 0.15)),
     accent,
     'accent-soft': lighten(accent, 0.86),
     info: primary,
@@ -189,7 +197,7 @@ export function deriveTokens(skinName = 'app', settings = {}) {
     'grad-chrome-a': chrome,
     'grad-chrome-b': lighten(primary, 0.06),
     'grad-brand-a': darken(primary, 0.12),
-    'grad-brand-b': lighten(primary, 0.18),
+    'grad-brand-b': primary,
     'grad-gold-a': darken(accent, 0.12),
     'grad-gold-b': lighten(accent, 0.22),
   };

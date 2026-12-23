@@ -248,22 +248,22 @@ export default function BooksBills() {
                 { key: 'name', label: 'Name',
                   render: (r) => (
                     <Text numberOfLines={1} style={{ ...type.small, color: colors.text }}>
-                      <Text style={{ fontWeight: '800' }}>{r.surname}</Text>{`, ${r.first_name}`}
+                      <Text style={{ fontWeight: '700' }}>{r.surname}</Text>{`, ${r.first_name}`}
                     </Text>
                   ) },
                 { key: 'books_total', label: 'Books Cost', align: 'right', width: 120,
                   render: (r) => ((r.books_total || 0) > 0 ? cedis(r.books_total) : '—') },
                 { key: 'books_paid', label: 'Paid', align: 'right', width: 120,
                   render: (r) => (
-                    <Text style={{ ...type.small, color: '#15803D', fontVariant: ['tabular-nums'] }}>
+                    <Text style={{ ...type.small, color: colors.text, fontVariant: ['tabular-nums'] }}>
                       {cedis(r.books_paid || 0)}
                     </Text>
                   ) },
                 { key: 'books_balance', label: 'Balance', align: 'right', width: 120,
                   render: (r) => (
                     <Text style={{
-                      ...type.small, fontWeight: '800',
-                      color: (r.books_balance || 0) > 0 ? colors.danger : '#15803D',
+                      ...type.small, fontWeight: '700',
+                      color: (r.books_balance || 0) > 0 ? colors.text : colors.muted,
                       fontVariant: ['tabular-nums'],
                     }}>{cedis(r.books_balance || 0)}</Text>
                   ) },

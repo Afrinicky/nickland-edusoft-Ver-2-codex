@@ -56,7 +56,7 @@ export default function SystemOverview() {
 
           {d.password_requests ? (
             <Card tone="warning">
-              <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+              <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
                 {`${d.password_requests} password reset${d.password_requests === 1 ? '' : 's'} waiting`}
               </Text>
               <Muted>

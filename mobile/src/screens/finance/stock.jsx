@@ -73,7 +73,7 @@ export default function Stock() {
                         const low = r.reorder_level != null && (r.quantity_on_hand || 0) <= r.reorder_level;
                         return (
                           <View style={{ alignItems: 'flex-end' }}>
-                            <Text style={{ ...type.small, fontWeight: '800', fontVariant: ['tabular-nums'],
+                            <Text style={{ ...type.small, fontWeight: '700', fontVariant: ['tabular-nums'],
                                            color: low ? colors.warning : colors.text }}>
                               {`${r.quantity_on_hand || 0}${r.unit ? ` ${r.unit}` : ''}`}
                             </Text>

@@ -7,7 +7,7 @@ import { api } from '../../api';
 import { OfficeScreen, cedis, shortDate, useOffice } from '../../office';
 import { useScreenTitle } from '../../shell';
 import {
-  Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, Badge, Divider,
+  Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, PageTitle, Badge, Divider,
 } from '../../ui';
 import { colors, spacing, type } from '../../theme';
 
@@ -21,11 +21,8 @@ export default function StudentAccount() {
     <OfficeScreen state={state} skeleton={5}>
       {d ? (
         <>
-          <Card tone="primary">
-            <Text style={{ ...type.title, color: colors.text, fontSize: 20 }}>{d.student.name}</Text>
-            <Muted>{[d.student.class_name, d.student.index_number].filter(Boolean).join(' · ')}</Muted>
-            {d.term ? <Muted>{d.term.label}</Muted> : null}
-          </Card>
+          <PageTitle title={d.student.name}
+            sub={[d.student.class_name, d.student.index_number, d.term?.label].filter(Boolean).join(' · ')} />
 
           {d.bill ? (
             <Grid min={150}>
@@ -91,7 +88,7 @@ export default function StudentAccount() {
                     ) },
                     { key: 'amount', label: 'Amount', align: 'right', width: 128,
                       render: (r) => <Text style={{
-                        ...type.small, fontWeight: '800', fontVariant: ['tabular-nums'],
+                        ...type.small, fontWeight: '700', fontVariant: ['tabular-nums'],
                         color: r.is_reversed ? colors.faint : colors.success,
                         textDecorationLine: r.is_reversed ? 'line-through' : 'none',
                       }}>{cedis(r.amount)}</Text> },
@@ -116,7 +113,7 @@ export default function StudentAccount() {
                         <Muted numberOfLines={1}>{[it.reference, shortDate(it.created_at)].filter(Boolean).join(' · ')}</Muted>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={{ ...type.small, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                        <Text style={{ ...type.small, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                           {cedis(it.amount)}
                         </Text>
                         <Badge label={it.status}

@@ -113,7 +113,7 @@ export default function Timetable() {
           )
       ) : (
         <>
-          <Card><ClassPicker classes={classes} value={classId} onChange={setClassId} /></Card>
+          <Card><ClassPicker last classes={classes} value={classId} onChange={setClassId} /></Card>
           {mode === 'cloud' ? (
             <InfoNote message="A class grid is read from the school's own system. Connect on the school Wi-Fi to see one; your own week works from anywhere." />
           ) : !classId ? (

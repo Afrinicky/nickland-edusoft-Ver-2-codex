@@ -30,10 +30,11 @@
 // wrong is what left every module in the app frozen on a phone.
 
 import React from 'react';
-import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
-import { colors, type, spacing, radius } from './theme';
+import { View, ScrollView, StyleSheet } from 'react-native';
+import { spacing } from './theme';
 import { useLayout } from './responsive';
-import { Embedded, EmptyState } from './ui';
+import { Embedded, EmptyState, TabRail } from './ui';
+import { TabSlide } from './motion';
 import { PageHead, TabStrip } from './desk';
 import { useModuleTab } from './appshell';
 import { useScreenTitle } from './shell';
@@ -70,8 +71,10 @@ export function ModulePage({ moduleKey, subtitle, actions, children }) {
         : <ChipTabs tabs={tabs} value={tab} onChange={setTab} gutter={layout.gutter} />}
 
       <Embedded>
+        <TabSlide index={Math.max(0, tabs.findIndex(t => t.id === tab))}>
         {body || <EmptyState icon="note" title="Nothing here yet"
                              message="This section has nothing to show for the current term." />}
+        </TabSlide>
       </Embedded>
     </>
   );
@@ -120,33 +123,22 @@ export function ModulePage({ moduleKey, subtitle, actions, children }) {
 }
 
 /**
- * The phone's tab strip: a scrolling row of chips.
+ * The phone's tab strip: the desktop's, scrolling edge to edge.
  *
- * Chips rather than the desktop's underlines because an underlined strip that
- * scrolls sideways gives no hint that it scrolls — a chip half off the edge of
- * the screen does.
+ * It was a row of filled chips, and a tab that holds sections of its own then
+ * put a second row of filled chips directly under the first. One is the
+ * module's and one is the tab's, so they are drawn as two different things.
  */
 function ChipTabs({ tabs, value, onChange, gutter = spacing.lg }) {
   if (!tabs || tabs.length < 2) return null;
   return (
     // Pulled out to the page's gutter and padded back in, so the strip scrolls
-    // edge to edge and a chip half off the screen says that it does. The two
+    // edge to edge and a label half off the screen says that it does. The two
     // have to be the SAME number — a strip pulled out further than the page is
     // padded is a page that scrolls sideways.
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                style={[styles.chipsWrap, { marginHorizontal: -gutter }]}
-                contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]}>
-      {tabs.map((t) => {
-        const on = t.id === value;
-        return (
-          <Pressable key={t.id} onPress={() => onChange(t.id)}
-                     accessibilityRole="tab" accessibilityState={{ selected: on }}
-                     style={[styles.chip, on && styles.chipOn]}>
-            <Text numberOfLines={1} style={[styles.chipText, on && styles.chipTextOn]}>{t.label}</Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <TabRail tabs={tabs} value={value} onChange={onChange}
+             style={[styles.chipsWrap, { marginHorizontal: -gutter }]}
+             contentStyle={{ paddingHorizontal: gutter - 11 }} />
   );
 }
 
@@ -167,7 +159,7 @@ export function NotHere({ what, where = 'from the school’s own system' }) {
     <EmptyState
       icon="alert"
       title={`${what} is not available here`}
-      message={`This connection carries a summary of the school rather than the whole of it. Open ${what.toLowerCase()} ${where} — on the school Wi-Fi, or by signing in to the online school.`}
+      message={`This connection carries a summary of the school rather than the whole of it. Open it ${where} — on the school Wi-Fi, or by signing in to the online school.`}
     />
   );
 }
@@ -178,16 +170,7 @@ const styles = StyleSheet.create({
   },
   pageScroll: { flex: 1, width: '100%' },
   pageBody: { width: '100%' },
-  chipsWrap: { marginBottom: spacing.md, flexGrow: 0 },
-  chips: { flexDirection: 'row', gap: 7 },
-  chip: {
-    paddingHorizontal: 13, paddingVertical: 8, borderRadius: radius.control,
-    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
-    minHeight: 36, justifyContent: 'center',
-  },
-  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { ...type.small, color: colors.textSoft, fontWeight: '700', fontSize: 12.5 },
-  chipTextOn: { color: '#fff' },
+  chipsWrap: { marginBottom: spacing.md, marginTop: -spacing.md },
 });
 
 export default ModulePage;

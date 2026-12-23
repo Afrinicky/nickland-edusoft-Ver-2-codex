@@ -314,11 +314,17 @@ export function TransportPayments() {
 
 // ══ Purchasing & Inventory ══════════════════════════════════════════════════
 
+// What is on the shelf. The office computer and the online school both call it
+// quantity_on_hand; these screens read `quantity`, which neither sends, so every
+// count was blank, the store was worth nothing and nothing ever ran low.
+const onHand = (r) => Number(r?.quantity_on_hand ?? r?.quantity ?? 0) || 0;
+const runningLow = (r) => Number(r?.reorder_level) > 0 && onHand(r) <= Number(r.reorder_level);
+
 export function InventoryDashboard() {
   const state = useOffice((t) => api.inventory(t));
   const items = state.data?.items || [];
-  const low = items.filter(i => Number(i.quantity) <= Number(i.reorder_level || 0));
-  const value = items.reduce((n, i) => n + ((Number(i.quantity) || 0) * (Number(i.unit_cost) || 0)), 0);
+  const low = items.filter(runningLow);
+  const value = items.reduce((n, i) => n + (onHand(i) * (Number(i.unit_cost) || 0)), 0);
 
   return (
     <OfficeScreen state={state} skeleton={4}>
@@ -340,7 +346,8 @@ export function InventoryDashboard() {
               keyExtractor={(r) => String(r.id)}
               columns={[
                 { key: 'name', label: 'Item' },
-                { key: 'quantity', label: 'In store', align: 'right', width: 110 },
+                { key: 'quantity', label: 'In store', align: 'right', width: 110,
+                  render: (r) => `${onHand(r)} ${r.unit || ''}`.trim() },
                 { key: 'reorder_level', label: 'Reorder at', align: 'right', width: 120 },
               ]}
               rows={low} />
@@ -422,22 +429,22 @@ export function InventoryItems() {
                   {r.category ? <Muted numberOfLines={1}>{r.category}</Muted> : null}
                 </View>
               ) },
-              { key: 'quantity', label: 'In store', align: 'right', width: 100,
+              { key: 'quantity', label: 'In store', align: 'right', width: 110, phone: 'value',
                 render: (r) => (
                   <Text style={{ ...type.small, fontWeight: '700',
-                                 color: Number(r.quantity) <= Number(r.reorder_level || 0)
+                                 color: runningLow(r)
                                    ? colors.danger : colors.text }}>
-                    {r.quantity} {r.unit || ''}
+                    {`${onHand(r)} ${r.unit || ''}`.trim()}
                   </Text>
                 ) },
               { key: 'unit_cost', label: 'Unit cost', align: 'right', width: 120,
                 render: (r) => cedis(r.unit_cost) },
-              { key: 'move', label: '', align: 'right', width: 150,
+              { key: 'move', label: '', align: 'right', width: 200,
                 render: (r) => (mayMove ? (
                   <View style={{ flexDirection: 'row', gap: 6 }}>
-                    <Button size="sm" variant="outline" full={false} title="In"
+                    <Button size="sm" variant="outline" full={false} title="Stock in"
                             onPress={() => setMoving({ ...r, direction: 'in', quantity: '' })} />
-                    <Button size="sm" variant="ghost" full={false} title="Out"
+                    <Button size="sm" variant="ghost" full={false} title="Stock out"
                             onPress={() => setMoving({ ...r, direction: 'out', quantity: '' })} />
                   </View>
                 ) : null) },
@@ -471,7 +478,7 @@ export function InventoryItems() {
              title={moving ? `${moving.direction === 'in' ? 'Into' : 'Out of'} the store — ${moving.name}` : ''}>
         {moving ? (
           <>
-            <Muted>{`There are ${moving.quantity ?? 0} ${moving.unit || ''} on the books now.`}</Muted>
+            <Muted>{`${onHand(moving)} ${moving.unit || ''} in store now.`}</Muted>
             <Field label="How many" value={String(moving.quantity ?? '')}
                    onChangeText={(v) => setMoving(m => ({ ...m, quantity: v }))} />
             <Field label="Why" value={moving.notes || ''}

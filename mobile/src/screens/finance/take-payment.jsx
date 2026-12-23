@@ -28,7 +28,7 @@ import { useAuth } from '../../auth';
 import { api } from '../../api';
 import { can } from '../../guard';
 import { useOfficeClasses } from '../../pickers';
-import { cedis, shortDate } from '../../office';
+import { LoadFailed, cedis, shortDate } from '../../office';
 import {
   Select, SearchField, DataTable, Muted, ChoiceRow, EmptyState, ErrorNote, SuccessNote,
   Button, Field, Loading, Divider,
@@ -59,6 +59,7 @@ export default function TakePayment() {
   const [owing, setOwing] = useState('');
   const [roll, setRoll] = useState(null);
   const [error, setError] = useState(null);
+  const [elsewhere, setElsewhere] = useState(null);
 
   const [selected, setSelected] = useState(null);
   const [account, setAccount] = useState(null);
@@ -76,7 +77,7 @@ export default function TakePayment() {
   useEffect(() => {
     api.paymentPurposes(token)
       .then(r => { if (r && r.ok) setConfig(r); })
-      .catch(e => setError(e.message));
+      .catch(e => (e.hostOnly ? setElsewhere(e) : setError(e.message)));
   }, [token]);
 
   // Debounced: typing a surname must not be one query a keystroke against a
@@ -91,7 +92,11 @@ export default function TakePayment() {
           owing: owing || undefined,
         });
         if (live) setRoll(r.students || []);
-      } catch (e) { if (live) { setError(e.message); setRoll([]); } }
+      } catch (e) {
+        if (!live) return;
+        if (e.hostOnly) setElsewhere(e);
+        else { setError(e.message); setRoll([]); }
+      }
     }, 220);
     return () => { live = false; clearTimeout(id); };
   }, [token, q, classId, owing]);
@@ -161,6 +166,9 @@ export default function TakePayment() {
                        message="Your account can see what is owed but not receipt a payment." />;
   }
 
+  // Not from here: say so in place of a form that cannot take anything.
+  if (elsewhere) return <LoadFailed error={elsewhere} />;
+
   const finder = (
     <Panel padded={false} title="Who is paying"
            subtitle={roll === null ? 'Looking…' : `${roll.length} pupil(s)${owing === 'owing' ? ' still owing' : ''}`}>
@@ -201,7 +209,7 @@ export default function TakePayment() {
                 render: (r) => (r.bill_id ? (
                   <Text style={{
                     ...type.small, fontWeight: '700',
-                    color: (r.fees_balance || 0) > 0 ? colors.danger : '#15803D',
+                    color: (r.fees_balance || 0) > 0 ? colors.text : colors.muted,
                     fontVariant: ['tabular-nums'],
                   }}>{cedis(r.fees_balance)}</Text>
                 ) : <Muted>no bill</Muted>) },
@@ -234,7 +242,7 @@ export default function TakePayment() {
                      <Muted>Owed in total</Muted>
                      <Text style={{
                        ...type.heading,
-                       color: (account?.total_balance || 0) > 0 ? colors.danger : '#15803D',
+                       color: (account?.total_balance || 0) > 0 ? colors.text : colors.muted,
                      }}>{cedis(account?.total_balance || 0)}</Text>
                    </View>
                  )}>
@@ -252,7 +260,7 @@ export default function TakePayment() {
                                ? ` · ${cedis(a.paid)} of ${cedis(a.billed)} paid` : '')}
                            right={(
                              <Text style={{
-                               ...type.body, fontWeight: '800', fontVariant: ['tabular-nums'],
+                               ...type.body, fontWeight: '700', fontVariant: ['tabular-nums'],
                                color: (a.balance || 0) > 0 ? colors.danger : colors.text,
                              }}>
                                {a.balance == null ? 'on the term bill' : cedis(a.balance)}
@@ -333,7 +341,7 @@ export default function TakePayment() {
                     { key: 'amount', label: 'Amount', align: 'right', width: 120,
                       render: (r) => (
                         <Text style={{
-                          ...type.small, fontWeight: '700', color: '#15803D',
+                          ...type.small, fontWeight: '600', color: colors.text,
                           fontVariant: ['tabular-nums'],
                         }}>{cedis(r.amount)}</Text>
                       ) },

@@ -94,7 +94,7 @@ function StaffFull({ d, router }) {
 
       {!m.clockin_enabled ? (
         <Banner tone="warning">
-          ⚠ Staff clock-in is disabled. Enable it in Settings → Advanced Features if you
+          Staff clock-in is off. Enable it in Settings → Advanced Features if you
           want to record daily attendance.
         </Banner>
       ) : null}
@@ -673,7 +673,7 @@ export function LessonNotes() {
             {['objectives', 'content', 'activities', 'evaluation', 'remarks'].map(k => (
               open[k] ? (
                 <View key={k} style={{ marginTop: spacing.md }}>
-                  <Text style={{ ...type.micro, color: colors.muted, textTransform: 'uppercase' }}>{k}</Text>
+                  <Text style={{ ...type.micro, color: colors.muted }}>{k}</Text>
                   <Text style={{ ...type.body, color: colors.textSoft }}>{open[k]}</Text>
                 </View>
               ) : null
@@ -813,7 +813,7 @@ const styles = {
     paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
   expiringTitle: { ...type.small, fontSize: 13, fontWeight: '600', color: colors.text },
-  expiringMeta: { ...type.small, fontSize: 11, color: colors.muted, marginTop: 2 },
+  expiringMeta: { ...type.small, fontSize: 12, color: colors.muted, marginTop: 2 },
 
   hireCard: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,

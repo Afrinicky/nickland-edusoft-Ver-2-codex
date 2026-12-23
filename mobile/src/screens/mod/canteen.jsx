@@ -92,7 +92,7 @@ function CanteenFull({ d, router }) {
 
       {m.attendance_exempt_enabled ? (
         <Banner>
-          ✓ Attendance-linked exemption is ON. Absent students will not be charged
+          Attendance-linked exemption is on. Absent students will not be charged
           canteen fees for that day.
         </Banner>
       ) : null}
@@ -101,7 +101,7 @@ function CanteenFull({ d, router }) {
         <SectionCard title="Top Canteen Debtors" viewAll="View all →"
                      onViewAll={() => router.push('/app/canteen?tab=debtors')}>
           {(d.top_debtors || []).length === 0
-            ? <EmptyLine>No debtors 🎉</EmptyLine>
+            ? <EmptyLine>Nobody owes for the canteen.</EmptyLine>
             : d.top_debtors.slice(0, 8).map((r, i, arr) => (
               <DebtorRow key={r.student_id} person={r} amount={r.amount_owed}
                          days={r.unpaid_days} last={i === arr.length - 1}
@@ -193,7 +193,7 @@ export function CanteenSheet() {
         classId: Number(classId), date, studentIds: chosen.map(Number), paymentMethod: 'Cash',
       });
       setPicked({});
-      setDone(`${chosen.length} pupil${chosen.length === 1 ? '' : 's'} marked paid for ${date}.`);
+      setDone(`${chosen.length} pupil${chosen.length === 1 ? '' : 's'} marked paid for ${dateLabel(date)}.`);
       state.reload();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -231,7 +231,7 @@ export function CanteenSheet() {
         <>
           <StatRow>
             <Stat index={0} label="Paid today" icon="check" tone="success"
-                  value={`${d.paid_today || 0} of ${rows.length}`} note={date} />
+                  value={`${d.paid_today || 0} of ${rows.length}`} note={dateLabel(date)} />
             <Stat index={1} label="Owed by this class" icon="trend" tone="danger"
                   value={cedis(d.owed_total)} note="Days not paid for, so far this term" />
           </StatRow>
@@ -250,7 +250,7 @@ export function CanteenSheet() {
                             : r.today_status === 'exempt' ? 'Excused'
                             : `${r.unpaid_days || 0} day${(r.unpaid_days || 0) === 1 ? '' : 's'} behind`}
                   right={<Text style={{ ...type.small, fontWeight: '700',
-                                        color: (r.amount_owed || 0) > 0 ? colors.danger : colors.success }}>
+                                        color: (r.amount_owed || 0) > 0 ? colors.text : colors.muted }}>
                            {cedis(r.amount_owed)}
                          </Text>} />
               ))}
@@ -441,8 +441,7 @@ export function CanteenCalendar() {
               <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                 <View style={{ minWidth: 190 }}>
                   <Field label="Date" value={day.date}
-                         onChangeText={(v) => setDay(d => ({ ...d, date: v }))}
-                         placeholder="YYYY-MM-DD" maxLength={10} />
+                         onChangeText={(v) => setDay(d => ({ ...d, date: v }))} date />
                 </View>
                 <View style={{ minWidth: 190 }}>
                   <Select label="It is" value={day.dayType}

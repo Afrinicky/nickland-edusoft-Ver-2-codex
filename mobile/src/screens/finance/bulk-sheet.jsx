@@ -262,7 +262,7 @@ export default function BulkPaySheet() {
                 { key: 'name', label: 'Name',
                   render: (r) => (
                     <Text numberOfLines={1} style={{ ...type.small, color: colors.text }}>
-                      <Text style={{ fontWeight: '800' }}>{r.surname}</Text>
+                      <Text style={{ fontWeight: '700' }}>{r.surname}</Text>
                       {`, ${r.first_name} ${r.other_names || ''}`.trimEnd()}
                     </Text>
                   ) },
@@ -270,7 +270,7 @@ export default function BulkPaySheet() {
                   render: (r) => cedis(r.gross_billed) },
                 { key: 'discount_amount', label: 'Discount', align: 'right', width: 105,
                   render: (r) => ((r.discount_amount || 0) > 0
-                    ? <Text style={{ ...type.small, color: '#15803D' }}>
+                    ? <Text style={{ ...type.small, color: colors.success }}>
                         {`− ${cedis(r.discount_amount)}`}
                       </Text>
                     : <Muted>—</Muted>) },
@@ -282,15 +282,15 @@ export default function BulkPaySheet() {
                   ) },
                 { key: 'fees_paid', label: 'Total Paid', align: 'right', width: 115,
                   render: (r) => (
-                    <Text style={{ ...type.small, color: '#15803D', fontVariant: ['tabular-nums'] }}>
+                    <Text style={{ ...type.small, color: colors.text, fontVariant: ['tabular-nums'] }}>
                       {cedis(r.fees_paid)}
                     </Text>
                   ) },
                 { key: 'balance', label: 'Balance', align: 'right', width: 115,
                   render: (r) => (
                     <Text style={{
-                      ...type.small, fontWeight: '800',
-                      color: (r.balance || 0) > 0 ? colors.danger : '#15803D',
+                      ...type.small, fontWeight: '700',
+                      color: (r.balance || 0) > 0 ? colors.text : colors.muted,
                       fontVariant: ['tabular-nums'],
                     }}>{cedis(r.balance)}</Text>
                   ) },

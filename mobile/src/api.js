@@ -1,3 +1,6 @@
+import {
+  asBroadsheet, asReport, asHistory, asCanteenSheet, asMyWeek, asRoute, asQuickPay,
+} from './online_shapes';
 // Nickland Edusoft mobile — API client
 //
 // Two connection modes, one method surface:
@@ -247,8 +250,34 @@ const hostOnly = (name) => () => {
   // The same flag the online school sets on a 400 it answers `host_only`, so
   // one branch in the UI covers both.
   err.hostOnly = true;
-  throw err;
+  // Rejected, not thrown. Every caller writes `api.x(token).then(…).catch(…)`,
+  // and a throw happens before there is a promise to catch it on: React
+  // unmounted the tree and all four Fees → Payments screens went blank online.
+  return Promise.reject(err);
 };
+
+// The online school answers with an overview, the school's own system with a
+// dashboard. Same facts under different names, and the home screen read the
+// second from the first: "Active pupils —" at a school with a full roll.
+const asDashboard = (o) => ({
+  ...o,
+  metrics: {
+    students: o.enrolment?.total,
+    staff: o.staff?.total,
+    fees_collected: o.fees?.collected,
+    fees_outstanding: o.fees?.outstanding,
+    ...(o.metrics || {}),
+  },
+});
+
+// The same again, for the class screens. The office computer and the online
+// school answer these routes with the same facts under different names, and the
+// screens were written to the office's. Online that crashed the broadsheet and
+// the compilation outright, and put "0 on roll" over a class of sixteen in
+// Quick Pay. Each of these adds the names a screen reads and removes nothing,
+// so an answer already in the office's shape passes through unchanged. They are in
+// online_shapes.js, on their own, so that a test can read them.
+const ONLINE = (shape) => (r) => (MODE === 'online' && r ? shape(r) : r);
 
 // In cloud mode a staff route lives under /staff; on the desktop it is at the
 // top level. One helper, so every staff method reads the same.
@@ -530,7 +559,7 @@ export const api = {
       : request(`/parent/children/${id}/homework`, { token }),
 
   // Timetable
-  myTimetable: (token) => request(staffPath('/timetable/mine'), { token }),   // staff, either mode
+  myTimetable: (token) => request(staffPath('/timetable/mine'), { token }).then(ONLINE(asMyWeek)),   // staff, either mode
   childTransport: (token, id) =>
     MODE === 'cloud'
       ? cloudChildren(token).then(cs => {
@@ -555,7 +584,9 @@ export const api = {
   // The online school calls this /overview, and answers a fuller shape: the
   // whole school rather than one teacher's corner of it.
   dashboard: (token) =>
-    MODE === 'online' ? school.overview(token) : request(staffPath('/dashboard'), { token }),
+    MODE === 'online'
+      ? school.overview(token).then(asDashboard)
+      : request(staffPath('/dashboard'), { token }),
   students: (token, classId, opts = {}) => {
     const q = [classId ? `classId=${classId}` : '', opts.photos && classId ? 'photos=1' : '']
       .filter(Boolean).join('&');
@@ -655,7 +686,7 @@ export const api = {
 
   // ── Staff — register history ──
   attendanceHistory: (token, classId, days = 30) =>
-    request(staffPath(`/attendance/history?classId=${classId}&days=${days}`), { token }),
+    request(staffPath(`/attendance/history?classId=${classId}&days=${days}`), { token }).then(ONLINE(asHistory)),
 
   // ── Staff — continuous assessment ──
   assessments: (token, classId, subjectId) =>
@@ -669,9 +700,9 @@ export const api = {
 
   // ── Staff — results ──
   results: (token, classId, termId) =>
-    request(staffPath(`/results?classId=${classId}${termId ? `&termId=${termId}` : ''}`), { token }),
+    request(staffPath(`/results?classId=${classId}${termId ? `&termId=${termId}` : ''}`), { token }).then(ONLINE(asBroadsheet)),
   studentReport: (token, id, termId) =>
-    request(staffPath(`/results/student/${id}${termId ? `?termId=${termId}` : ''}`), { token }),
+    request(staffPath(`/results/student/${id}${termId ? `?termId=${termId}` : ''}`), { token }).then(ONLINE(asReport)),
   saveRemarks: (token, body) => request(staffPath('/results/remarks'), { method: 'POST', token, body }),
 
   // ── Staff — lesson notes ──
@@ -727,11 +758,17 @@ export const api = {
   // roster is a live read and the money is real, so it is not something to
   // queue from a phone with the school's computer switched off.
   canteenClass: (token, classId, date) =>
-    MODE === 'online' ? school.canteenClass(token, classId, date)
+    MODE === 'online' ? school.canteenClass(token, classId, date).then(asCanteenSheet)
       : MODE === 'cloud' ? hostOnly('The canteen sheet')()
                          : request(`/canteen/class${qs({ classId, date })}`, { token }),
   canteenQuickPay: (token, classId, date) =>
-    MODE === 'online' ? school.canteenClass(token, classId, date)
+    MODE === 'online'
+      ? Promise.all([
+        school.canteenClass(token, classId, date),
+        // Not everybody who collects may read the register; without it the
+        // sheet still works and simply cannot say who is absent.
+        schoolRequest('/attendance', { token, query: { classId, date } }).catch(() => null),
+      ]).then(([sheet, register]) => asQuickPay(sheet, register))
       : MODE === 'cloud' ? hostOnly('The daily canteen collection')()
                          : request(`/canteen/quick-pay${qs({ classId, date })}`, { token }),
   canteenQuickPaySave: (token, { classId, date, studentIds, paymentMethod }) =>
@@ -923,7 +960,7 @@ export const api = {
       : MODE === 'cloud' ? hostOnly('Transport')()
                          : request('/transport', { token }),
   transportRoute: (token, id) =>
-    MODE === 'online' ? school.transportRoute(token, id)
+    MODE === 'online' ? school.transportRoute(token, id).then(asRoute)
       : MODE === 'cloud' ? hostOnly('A route')() : request(`/transport/${id}`, { token }),
   saveTransportRoute: (token, body) =>
     MODE === 'online' ? school.saveRoute(token, body)
@@ -1591,6 +1628,13 @@ async function schoolRequest(path, { method = 'GET', token, body, query } = {}) 
     // A route that exists but is not served from here says so, and the screen
     // can explain rather than showing a failure.
     err.hostOnly = !!(data && data.host_only);
+    // A route the online school does not have at all is the same answer. The
+    // framework's own 404 says "Not Found" and nothing else; one of ours names
+    // the thing that was not found.
+    if (res.status === 404 && (!data || !data.error)) {
+      err.hostOnly = true;
+      err.message = "The online school does not do this yet. It is done on the school's own system, on the school's network.";
+    }
     throw err;
   }
   return data;

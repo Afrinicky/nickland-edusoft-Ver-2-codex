@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   btnText: { ...type.body, color: '#fff', fontWeight: '700' },
   detail: {
     ...type.small, color: colors.faint, textAlign: 'center', marginTop: spacing.lg,
-    maxWidth: 420, fontSize: 11.5,
+    maxWidth: 420, fontSize: 12,
   },
 });
 

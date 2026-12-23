@@ -78,10 +78,9 @@ function InsightScreen() {
     }>
       <ErrorNote message={error} />
 
-      <Card><ClassPicker classes={classes} value={classId} onChange={setClassId} /></Card>
+      <Card><ClassPicker last classes={classes} value={classId} onChange={setClassId} /></Card>
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-        <Tabs
+      <Tabs
           value={tab} onChange={setTab}
           options={[
             { value: 'performance', label: 'Performance', icon: 'trend' },
@@ -89,7 +88,6 @@ function InsightScreen() {
             { value: 'contacts', label: 'Parents', icon: 'phone' },
           ]}
         />
-      </Card>
 
       {!classId ? (
         <Card><EmptyState icon="grid" title="Choose a class" message="Pick one of your classes to see how it is doing." /></Card>

@@ -92,7 +92,7 @@ export default function Payroll() {
                       fontVariant: ['tabular-nums'] }}>{cedis(r.net_salary)}</Text> },
                   { key: 'paid', label: 'Paid', align: 'right', width: 132,
                     render: (r) => (r.is_paid
-                      ? <Text style={{ ...type.small, fontWeight: '800', color: colors.success,
+                      ? <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                           fontVariant: ['tabular-nums'] }}>{cedis(r.actual_amount_paid)}</Text>
                       : (mayPay
                           ? <Button label="Mark paid" size="sm" tone="ghost"

@@ -12,11 +12,12 @@
 //   Bars     one row per subject: where the marks sit against each other.
 //   Meter    a single proportion, on a ring-less bar, with the figure in words.
 //
-// Colour follows theme.js: cyan is data, and a value judgement (good, poor)
-// gets the judgement colours. Nothing is coloured decoratively.
+// Colour follows theme.js: the school's own colour for data, and the judgement
+// colours only where a mark is very good or worrying. Nothing is coloured decoratively.
 
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Animated, View, Text, StyleSheet } from 'react-native';
+import { useEased } from './motion';
 import { colors, palette, spacing, radius, type } from './theme';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
@@ -32,12 +33,15 @@ export function toneForScore(score) {
 
 const TONE_COLOR = {
   neutral: colors.faint,
+  // A pass is the school's own colour whatever its size; only a very good mark
+  // and a worrying one are picked out. (info and data named two palette entries
+  // that do not exist, so a class averaging 60 to 74 had bars with no colour.)
   primary: colors.primary,
-  info: palette.blue600,
+  info: colors.primary,
   success: palette.green600,
-  warning: palette.amber500,
-  danger: palette.red500,
-  data: palette.cyan600,
+  warning: palette.amber600,
+  danger: palette.red600,
+  data: colors.primary,
 };
 
 export function colorForScore(score) { return TONE_COLOR[toneForScore(score)]; }
@@ -81,7 +85,7 @@ export function Trend({ points = [], height = 130, label, suffix = '', min, max,
 
   return (
     <View onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-      {label ? <Text style={{ ...type.micro, color: colors.faint, marginBottom: 6 }}>{label.toUpperCase()}</Text> : null}
+      {label ? <Text style={{ ...type.small, color: colors.muted, marginBottom: 6 }}>{label}</Text> : null}
       <View style={{ height: plotH, position: 'relative' }}>
         {/* three hairlines, so a reader can judge a slope rather than guess it */}
         {[0, 0.5, 1].map(f => (
@@ -121,10 +125,10 @@ export function Trend({ points = [], height = 130, label, suffix = '', min, max,
       <View style={{ flexDirection: 'row', marginTop: 8 }}>
         {data.map((d, i) => (
           <View key={i} style={{ flex: 1, alignItems: data.length === 1 ? 'center' : i === 0 ? 'flex-start' : i === data.length - 1 ? 'flex-end' : 'center' }}>
-            <Text style={{ ...type.small, fontWeight: '800', color: colors.text, fontVariant: ['tabular-nums'] }}>
+            <Text style={{ ...type.small, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] }}>
               {Math.round(d.value * 10) / 10}{suffix}
             </Text>
-            <Text numberOfLines={1} style={{ ...type.small, fontSize: 11, color: colors.faint }}>{d.label}</Text>
+            <Text numberOfLines={1} style={{ ...type.small, fontSize: 12, color: colors.faint }}>{d.label}</Text>
           </View>
         ))}
       </View>
@@ -133,6 +137,20 @@ export function Trend({ points = [], height = 130, label, suffix = '', min, max,
 }
 
 // ── one bar per subject ─────────────────────────────────────────────────────
+/** The filled part of a bar, growing to its value once. Still for anybody who
+ *  has asked for less motion: useEased sees to that. */
+function Fill({ pct, color }) {
+  const [to, setTo] = useState(0);
+  useEffect(() => { setTo(pct); }, [pct]);
+  const w = useEased(to);
+  return (
+    <Animated.View style={{
+      width: w.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }),
+      height: '100%', borderRadius: 999, backgroundColor: color,
+    }} />
+  );
+}
+
 export function Bars({ items = [], max = 100, showValue = true, emptyLabel = 'No marks yet.' }) {
   if (!items.length) {
     return <Text style={{ ...type.small, color: colors.faint, paddingVertical: spacing.md }}>{emptyLabel}</Text>;
@@ -149,13 +167,13 @@ export function Bars({ items = [], max = 100, showValue = true, emptyLabel = 'No
               <Text numberOfLines={1} style={{ ...type.small, fontWeight: '700', color: colors.text, flex: 1 }}>{it.label}</Text>
               {it.note ? <Text style={{ ...type.small, color: colors.muted }}>{it.note}</Text> : null}
               {showValue ? (
-                <Text style={{ ...type.small, fontWeight: '800', color: v == null ? colors.faint : fill, fontVariant: ['tabular-nums'] }}>
+                <Text style={{ ...type.small, fontWeight: '700', color: v == null ? colors.faint : fill, fontVariant: ['tabular-nums'] }}>
                   {v == null ? '—' : Math.round(v * 10) / 10}
                 </Text>
               ) : null}
             </View>
             <View style={styles.track}>
-              <View style={{ width: `${pct}%`, height: '100%', borderRadius: 999, backgroundColor: fill }} />
+              <Fill pct={pct} color={fill} />
             </View>
           </View>
         );
@@ -169,18 +187,18 @@ export function Meter({ value = 0, total = 0, label, goodAbove = 90, suffix = '%
   const pct = total > 0 ? Math.round((value / total) * 100) : null;
   const fill = pct == null ? colors.faint
     : pct >= goodAbove ? palette.green600
-      : pct >= goodAbove - 15 ? palette.amber500
-        : palette.red500;
+      : pct >= goodAbove - 15 ? palette.amber600
+        : palette.red600;
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 6 }}>
-        <Text style={{ ...type.micro, color: colors.faint }}>{String(label || '').toUpperCase()}</Text>
+        <Text style={{ ...type.small, color: colors.muted }}>{label}</Text>
         <Text style={{ ...type.title, fontSize: 20, color: fill, fontVariant: ['tabular-nums'] }}>
           {pct == null ? '—' : `${pct}${suffix}`}
         </Text>
       </View>
       <View style={styles.track}>
-        <View style={{ width: `${pct || 0}%`, height: '100%', borderRadius: 999, backgroundColor: fill }} />
+        <Fill pct={pct || 0} color={fill} />
       </View>
       {caption ? <Text style={{ ...type.small, color: colors.muted, marginTop: 5 }}>{caption}</Text> : null}
     </View>
@@ -202,7 +220,7 @@ export function DayStrip({ days = [], limit = 60 }) {
           paddingHorizontal: 8, paddingVertical: 5, borderRadius: radius.xs,
           backgroundColor: bg[d.status] || colors.borderSoft,
         }}>
-          <Text style={{ fontSize: 11, fontWeight: '700', color: fg[d.status] || colors.muted, fontVariant: ['tabular-nums'] }}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: fg[d.status] || colors.muted, fontVariant: ['tabular-nums'] }}>
             {String(d.date || '').slice(5)}
           </Text>
         </View>

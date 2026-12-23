@@ -93,7 +93,7 @@ export default function Access() {
             {(d.modules || []).map((m) => (
               <View key={m.key} style={{ marginTop: spacing.md }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>{m.label}</Text>
+                  <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>{m.label}</Text>
                   {m.sensitive ? <Badge label="Sensitive" tone="warning" /> : null}
                 </View>
                 <Muted>{m.description}</Muted>

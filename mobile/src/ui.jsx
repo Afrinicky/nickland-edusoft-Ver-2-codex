@@ -32,7 +32,9 @@ import {
 import { colors, palette, gradients, type, fontFamily, spacing, radius, shadow, motion, z } from './theme';
 import { useLayout, pageWidth } from './responsive';
 import { Icon } from './icons';
-import { Appear, AppearList, Press, useEased, useReducedMotion, EASE_OUT } from './motion';
+import {
+  Appear, EASE_OUT, Pop, Press, useArrival, useCountUp, useEased, useReducedMotion,
+} from './motion';
 
 // ── gradients without a native dependency ───────────────────────────────────
 // The browser gets a real CSS gradient. The phone gets the base colour with a
@@ -54,12 +56,14 @@ export function Gradient({ colors: stops = gradients.brand, angle = 135, style, 
 }
 
 // ── text ────────────────────────────────────────────────────────────────────
-export function Display({ children, style, color, numberOfLines }) { return <RNText numberOfLines={numberOfLines} style={[type.display, { color: color || colors.text }, style]}>{children}</RNText>; }
-export function Title({ children, style, color, numberOfLines }) { return <RNText numberOfLines={numberOfLines} style={[type.title, { color: color || colors.text }, style]}>{children}</RNText>; }
-export function Heading({ children, style, color, numberOfLines }) { return <RNText numberOfLines={numberOfLines} style={[type.heading, { color: color || colors.text }, style]}>{children}</RNText>; }
+// The three that name something carry the heading role, so somebody listening to
+// the page can jump from one to the next instead of hearing all of it.
+export function Display({ children, style, color, numberOfLines }) { return <RNText accessibilityRole="header" aria-level={1} numberOfLines={numberOfLines} style={[type.display, { color: color || colors.text }, style]}>{children}</RNText>; }
+export function Title({ children, style, color, numberOfLines }) { return <RNText accessibilityRole="header" aria-level={1} numberOfLines={numberOfLines} style={[type.title, { color: color || colors.text }, style]}>{children}</RNText>; }
+export function Heading({ children, style, color, numberOfLines }) { return <RNText accessibilityRole="header" aria-level={2} numberOfLines={numberOfLines} style={[type.heading, { color: color || colors.text }, style]}>{children}</RNText>; }
 export function Body({ children, style, color, numberOfLines }) { return <RNText numberOfLines={numberOfLines} style={[type.body, { color: color || colors.textSoft }, style]}>{children}</RNText>; }
 export function Muted({ children, style, numberOfLines }) { return <RNText numberOfLines={numberOfLines} style={[type.small, { color: colors.muted }, style]}>{children}</RNText>; }
-export function Micro({ children, style, color }) { return <RNText style={[type.micro, { color: color || colors.muted, textTransform: 'uppercase' }, style]}>{children}</RNText>; }
+export function Micro({ children, style, color }) { return <RNText style={[type.micro, { color: color || colors.muted }, style]}>{children}</RNText>; }
 export function Figure({ children, style, color, numberOfLines, fit }) {
   return (
     <RNText
@@ -85,16 +89,19 @@ export const H2 = Heading;
 export function figureSize(value, base = 24) {
   const n = String(value ?? '').length;
   if (n <= 6) return base;
-  if (n <= 9) return Math.round(base * 0.88);
-  if (n <= 12) return Math.round(base * 0.76);
-  if (n <= 15) return Math.round(base * 0.64);
-  return Math.round(base * 0.56);
+  if (n <= 9) return Math.round(base * 0.9);
+  if (n <= 12) return Math.round(base * 0.82);
+  if (n <= 13) return Math.round(base * 0.75);
+  if (n <= 15) return Math.round(base * 0.67);
+  return Math.round(base * 0.58);
 }
 
 // ── page frame ──────────────────────────────────────────────────────────────
 // Set by a module page around the tab it is showing. See Screen, below, for
 // what it changes and why.
 const EmbeddedCtx = createContext(false);
+/** True when this screen is a tab of a module page, which already has a gutter. */
+export const useEmbedded = () => useContext(EmbeddedCtx);
 
 /** Mark everything inside as a tab within a page rather than a page itself. */
 export function Embedded({ children }) {
@@ -153,19 +160,32 @@ export function Screen({ children, scroll = true, refreshControl, variant = 'pag
  * background very slightly, so the emphasis reads as a property of the card
  * rather than as a bar stuck to it.
  */
+//
+// A card inside a card is not drawn as one. Whatever is already on a white
+// surface sits on it directly: a border within a border is a box around
+// nothing, and there were twenty-six of them.
+const OnSurfaceCtx = createContext(false);
+export function OnSurface({ children }) {
+  return <OnSurfaceCtx.Provider value>{children}</OnSurfaceCtx.Provider>;
+}
+
 export function Card({ children, style, tone, padded = true, onPress, elevated, appear }) {
+  const inside = useContext(OnSurfaceCtx);
   const toned = {
-    accent:  { borderColor: palette.gold400,   backgroundColor: '#FEFBF3' },
-    danger:  { borderColor: palette.red500,    backgroundColor: '#FFF8F8' },
-    success: { borderColor: palette.green500,  backgroundColor: '#F5FDF8' },
-    data:    { borderColor: palette.teal500,   backgroundColor: '#F4FDFD' },
+    accent:  { borderColor: colors.primaryLine, backgroundColor: colors.card },
+    danger:  { borderColor: '#EFC9CB', backgroundColor: '#FFFAFA' },
+    success: { borderColor: '#C2E3D0', backgroundColor: '#F8FDFA' },
+    data:    { borderColor: '#BFE0E0', backgroundColor: '#F7FCFC' },
     primary: { borderColor: colors.primaryLine, backgroundColor: colors.primarySoft },
   }[tone] || null;
 
+  const arriving = useArrival(!inside && !appear);
   const body = (
-    <View style={[styles.card, elevated ? shadow.raised : shadow.rest, padded && styles.cardPad, toned, style]}>
-      {children}
-    </View>
+    <Animated.View style={inside
+      ? [styles.cardFlat, toned && styles.cardTint, toned, style]
+      : [styles.card, elevated ? shadow.raised : shadow.rest, padded && styles.cardPad, toned, style, arriving]}>
+      <OnSurface>{children}</OnSurface>
+    </Animated.View>
   );
   const wrapped = onPress
     ? <Press onPress={onPress} accessibilityRole="button">{body}</Press>
@@ -173,19 +193,31 @@ export function Card({ children, style, tone, padded = true, onPress, elevated, 
   return appear ? <Appear delay={appear === true ? 0 : appear}>{wrapped}</Appear> : wrapped;
 }
 
+/** What a page is about, set on the page rather than in a tinted box of its own. */
+export function PageTitle({ title, sub, children }) {
+  return (
+    <View style={{ gap: 2 }}>
+      {title ? <Title numberOfLines={2}>{title}</Title> : null}
+      {sub ? <Muted>{sub}</Muted> : null}
+      {children}
+    </View>
+  );
+}
+
 // A titled block. Saves every screen re-inventing "heading, optional action,
 // then content" and keeps the spacing between them identical everywhere.
+//
+// `icon` is accepted and no longer drawn. A tinted tile in front of every
+// heading decorated the page without telling anybody anything the heading had
+// not already said, and pushed the words that matter in by 46px.
 export function Section({ title, subtitle, action, children, style, tone, icon, padded = true, appear }) {
   return (
     <Card style={style} tone={tone} padded={padded} appear={appear}>
       {(title || action) && (
         <View style={styles.sectionHead}>
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 }}>
-            {icon ? <IconTile name={icon} size={34} /> : null}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {title ? <Heading numberOfLines={2}>{title}</Heading> : null}
-              {subtitle ? <Muted style={{ marginTop: 2 }}>{subtitle}</Muted> : null}
-            </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {title ? <Heading numberOfLines={2}>{title}</Heading> : null}
+            {subtitle ? <Muted style={{ marginTop: 2 }}>{subtitle}</Muted> : null}
           </View>
           {action ? <View style={{ flexShrink: 0 }}>{action}</View> : null}
         </View>
@@ -195,27 +227,35 @@ export function Section({ title, subtitle, action, children, style, tone, icon, 
   );
 }
 
-// A small tinted square holding an icon. The app's most repeated motif: it
-// gives a row a fixed left edge so a list of them reads as a column.
+// A small square holding an icon, giving a row a fixed left edge so a list of
+// them reads as a column. Grey unless the colour is a judgement — good, wrong,
+// needs attention. Five pastel tiles down one list was five colours meaning
+// nothing at all.
 const TILE_TONES = {
-  primary: { bg: colors.primarySoft, fg: colors.primary },
-  gold:    { bg: palette.gold100,   fg: palette.gold600 },
+  primary: { bg: colors.borderSoft, fg: colors.textSoft },
+  gold:    { bg: colors.borderSoft, fg: colors.textSoft },
   success: { bg: palette.green100,  fg: palette.green600 },
   danger:  { bg: palette.red100,    fg: palette.red600 },
   warning: { bg: palette.amber100,  fg: palette.amber600 },
-  info:    { bg: colors.primarySoft, fg: colors.primary },
-  violet:  { bg: palette.violet100, fg: palette.violet700 },
-  pink:    { bg: palette.pink100,   fg: palette.pink600 },
-  data:    { bg: palette.teal100,   fg: palette.teal600 },
+  info:    { bg: colors.borderSoft, fg: colors.textSoft },
+  violet:  { bg: colors.borderSoft, fg: colors.textSoft },
+  pink:    { bg: colors.borderSoft, fg: colors.textSoft },
+  data:    { bg: colors.borderSoft, fg: colors.textSoft },
+  brand:   { bg: colors.primarySoft, fg: colors.primary },
   neutral: { bg: colors.borderSoft, fg: colors.muted },
   chrome:  { bg: 'rgba(255,255,255,0.13)', fg: '#FFFFFF' },
 };
 
+const JUDGED = new Set(['success', 'danger', 'warning', 'chrome', 'neutral']);
+
 export function IconTile({ name, size = 38, tone = 'primary', color }) {
-  const t = TILE_TONES[tone] || TILE_TONES.primary;
+  const layout = useLayout();
+  // The school's colour on a phone, where a tile is what the eye finds first;
+  // grey on a desk, where there are forty rows of them. A judgement keeps its own.
+  const t = TILE_TONES[!layout.isDesktop && !JUDGED.has(tone) ? 'brand' : tone] || TILE_TONES.primary;
   return (
     <View style={{
-      width: size, height: size, borderRadius: size * 0.3,
+      width: size, height: size, borderRadius: Math.round(size * 0.32),
       backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     }}>
       <Icon name={name} size={Math.round(size * 0.52)} color={color || t.fg} />
@@ -233,20 +273,20 @@ export function StepNumber({ n, size = 28, tone = 'primary' }) {
       backgroundColor: tone === 'primary' ? colors.primary : t.fg,
       alignItems: 'center', justifyContent: 'center', flexShrink: 0,
     }}>
-      <RNText style={{ ...type.small, fontWeight: '800', color: '#fff', fontSize: size * 0.46 }}>{n}</RNText>
+      <RNText style={{ ...type.small, fontWeight: '700', color: '#fff', fontSize: size * 0.46 }}>{n}</RNText>
     </View>
   );
 }
 
 // ── buttons ─────────────────────────────────────────────────────────────────
 const BUTTON_TONES = {
-  primary: { bg: colors.primary,     fg: '#fff',           border: 'transparent' },
+  primary: { bg: colors.primary,     fg: '#fff',           border: 'transparent', hover: colors.primaryDark },
   gold:    { bg: palette.gold500,    fg: '#241900',        border: 'transparent' },
   danger:  { bg: colors.danger,      fg: '#fff',           border: 'transparent' },
   success: { bg: colors.success,     fg: '#fff',           border: 'transparent' },
-  outline: { bg: 'transparent',      fg: colors.primary,   border: colors.primaryLine },
-  subtle:  { bg: colors.primarySoft, fg: colors.primary,   border: 'transparent' },
-  ghost:   { bg: 'transparent',      fg: colors.primary,   border: 'transparent' },
+  outline: { bg: colors.card,        fg: colors.text,      border: palette.ink200, hover: colors.surfaceAlt },
+  subtle:  { bg: colors.primarySoft, fg: colors.primary,   border: 'transparent', hover: colors.borderSoft },
+  ghost:   { bg: 'transparent',      fg: colors.primary,   border: 'transparent', hover: colors.primarySoft },
   chrome:  { bg: 'rgba(255,255,255,0.14)', fg: '#fff',     border: 'rgba(255,255,255,0.22)' },
 };
 
@@ -268,11 +308,16 @@ export function Button({
 }) {
   const text = title ?? label;
   const t = BUTTON_TONES[variant || tone] || BUTTON_TONES.primary;
+  const layout = useLayout();
+  const [hover, setHover] = useState(false);
+  // Under a thumb nothing is shorter than 44, however small it is drawn; under
+  // a mouse the small one can be.
+  const touch = !layout.isDesktop;
   const dims = size === 'sm'
-    ? { pv: 9,  ph: 14, fs: 13,   icon: 15, r: radius.sm }
+    ? { h: touch ? 44 : 34, ph: 12, fs: 13, icon: 16 }
     : size === 'lg'
-      ? { pv: 16, ph: 22, fs: 16, icon: 20, r: radius.md }
-      : { pv: 13, ph: 18, fs: 15, icon: 17, r: radius.sm + 2 };
+      ? { h: 50, ph: 20, fs: 16, icon: 19 }
+      : { h: touch ? 46 : 40, ph: 16, fs: touch ? 15 : 14, icon: 17 };
   const off = disabled || busy;
 
   return (
@@ -282,28 +327,29 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || text}
       accessibilityState={{ disabled: !!off, busy: !!busy }}
-      style={{ alignSelf: full ? 'stretch' : 'flex-start' }}
+      onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+      style={{ alignSelf: full ? 'stretch' : 'flex-start', maxWidth: '100%' }}
     >
       <View
         style={[
           styles.btn,
           {
-            backgroundColor: t.bg,
+            backgroundColor: hover && !off ? (t.hover || t.bg) : t.bg,
             borderColor: t.border,
             borderWidth: t.border === 'transparent' ? 0 : 1,
-            paddingVertical: dims.pv,
+            paddingVertical: 6,
             paddingHorizontal: dims.ph,
-            borderRadius: dims.r,
+            minHeight: dims.h,
+            borderRadius: radius.control,
             opacity: off ? 0.45 : 1,
           },
-          (variant || tone || 'primary') === 'primary' && !off ? shadow.rest : null,
           style,
         ]}
       >
         {busy
           ? <Spinner size={dims.icon} color={t.fg} track={(variant || tone || 'primary') === 'primary' ? 'rgba(255,255,255,0.32)' : colors.border} />
           : (icon ? <Icon name={icon} size={dims.icon} color={t.fg} /> : null)}
-        <RNText numberOfLines={1} style={{ ...type.body, color: t.fg, fontWeight: '700', fontSize: dims.fs, letterSpacing: -0.1 }}>
+        <RNText numberOfLines={1} style={{ ...type.body, color: t.fg, fontWeight: '600', fontSize: dims.fs, lineHeight: dims.fs + 5, flexShrink: 1 }}>
           {text}
         </RNText>
         {iconRight ? <Icon name={iconRight} size={dims.icon} color={t.fg} /> : null}
@@ -313,15 +359,20 @@ export function Button({
 }
 
 export function IconButton({ name, onPress, tone = 'subtle', size = 40, color, disabled, label, badge }) {
+  const layout = useLayout();
+  const [hover, setHover] = useState(false);
+  // Drawn at `size`, pressed at 44 on anything with a thumb over it.
+  const reach = layout.isDesktop ? size : Math.max(44, size);
   const t = tone === 'chrome'
     ? { bg: 'rgba(255,255,255,0.13)', fg: '#fff' }
     : tone === 'plain'
       ? { bg: 'transparent', fg: colors.muted }
       : tone === 'surface'
         ? { bg: colors.card, fg: colors.text }
-        : { bg: colors.primarySoft, fg: colors.primary };
+        : { bg: 'transparent', fg: colors.textSoft };
   return (
     <Press
+      onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
       onPress={disabled ? undefined : onPress}
       disabled={disabled}
       accessibilityRole="button"
@@ -329,10 +380,11 @@ export function IconButton({ name, onPress, tone = 'subtle', size = 40, color, d
       style={{ opacity: disabled ? 0.45 : 1 }}
     >
       <View style={{
-        width: size, height: size, borderRadius: size * 0.3,
-        backgroundColor: t.bg, alignItems: 'center', justifyContent: 'center',
+        width: reach, height: reach, borderRadius: radius.control,
+        backgroundColor: hover && !disabled && tone !== 'chrome' && !color ? colors.borderSoft : t.bg,
+        alignItems: 'center', justifyContent: 'center',
       }}>
-        <Icon name={name} size={Math.round(size * 0.48)} color={color || t.fg} />
+        <Icon name={name} size={Math.max(16, Math.round(size * 0.52))} color={color || t.fg} />
         {badge ? <View style={styles.dotBadge} /> : null}
       </View>
     </Press>
@@ -357,28 +409,44 @@ export function Fab({ name = 'plus', label, onPress }) {
 }
 
 // ── inputs ──────────────────────────────────────────────────────────────────
-export function Field({ label, value, onChangeText, hint, error, icon, right, style, inputStyle, ...rest }) {
+//
+// `date` turns the field into the browser's own date picker. Asking somebody to
+// type "2026-09-14" in that order, with those dashes, is asking them to fill in
+// a database column. A phone still gets the typed field, with a number pad.
+export function Field({ label, value, onChangeText, hint, error, icon, right, style, inputStyle, date, ...rest }) {
   const [focused, setFocused] = useState(false);
+  const picker = date && Platform.OS === 'web';
+  const spoken = rest.accessibilityLabel || label || rest.placeholder;
   return (
     <View style={[{ marginBottom: spacing.md }, style]}>
       {label ? (
-        <RNText style={[type.small, { color: colors.textSoft, fontWeight: '600', marginBottom: 7 }]}>{label}</RNText>
+        <RNText style={[type.small, { color: colors.textSoft, fontWeight: '500', marginBottom: 6 }]}>{label}</RNText>
       ) : null}
       <View style={[
         styles.inputWrap,
-        focused && { borderColor: colors.primary, backgroundColor: '#fff', ...shadow.rest },
-        error && { borderColor: colors.danger, backgroundColor: '#FFFAFA' },
+        focused && styles.inputOn,
+        error && { borderColor: colors.danger },
       ]}>
         {icon ? <Icon name={icon} size={17} color={focused ? colors.primary : colors.faint} /> : null}
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholderTextColor={colors.muted}
-          style={[styles.input, inputStyle]}
-          {...rest}
-        />
+        {picker ? React.createElement('input', {
+          type: 'date', value: value || '', 'aria-label': spoken,
+          disabled: rest.editable === false,
+          onChange: (e) => onChangeText && onChangeText(e.target.value),
+          onFocus: () => setFocused(true), onBlur: () => setFocused(false),
+          style: DATE_INPUT,
+        }) : (
+          <TextInput
+            value={value}
+            onChangeText={onChangeText}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholderTextColor={colors.muted}
+            {...(date ? { placeholder: 'YYYY-MM-DD', maxLength: 10, keyboardType: 'numbers-and-punctuation' } : null)}
+            style={[styles.input, inputStyle]}
+            {...rest}
+            accessibilityLabel={spoken}
+          />
+        )}
         {right || null}
       </View>
       {error
@@ -427,6 +495,7 @@ export function Select({
   placeholder = 'Choose…',
   loading, loadingLabel = 'Loading…',
   title, icon, groups, searchable, disabled,
+  last, // nothing follows it in its card, so it brings no space of its own
   columns, // accepted for compatibility with the pill version; no longer used
 }) {
   const list = options || [];
@@ -513,9 +582,9 @@ export function Select({
   const emptied = list.length === 0;
 
   return (
-    <View style={{ marginBottom: spacing.md }}>
+    <View style={{ marginBottom: last ? 0 : spacing.md }}>
       {label ? (
-        <RNText style={[type.small, { color: colors.textSoft, fontWeight: '600', marginBottom: 7 }]}>{label}</RNText>
+        <RNText style={[type.small, { color: colors.textSoft, fontWeight: '500', marginBottom: 6 }]}>{label}</RNText>
       ) : null}
 
       {loading ? (
@@ -534,21 +603,17 @@ export function Select({
         <View ref={triggerRef} collapsable={false}>
           <Press onPress={openPanel} disabled={disabled}
             accessibilityRole="button"
-            accessibilityLabel={`${label || title || 'Choose'}: ${selected ? selected.label : placeholder}`}
+            accessibilityLabel={label || title ? `${label || title}: ${selected ? selected.label : placeholder}` : (selected ? selected.label : placeholder)}
             accessibilityState={{ expanded: open, disabled: !!disabled }}>
             <View style={[
               styles.selectTrigger,
               open && styles.selectTriggerOpen,
               disabled && styles.selectTriggerOff,
             ]}>
-              {icon ? (
-                <View style={styles.selectIcon}>
-                  <Icon name={icon} size={16} color={colors.primary} />
-                </View>
-              ) : null}
+              {icon ? <Icon name={icon} size={17} color={colors.muted} /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <RNText numberOfLines={1} style={{
-                  ...type.body, fontWeight: '700',
+                  ...type.body, fontWeight: selected ? '500' : '400',
                   color: selected ? colors.text : colors.muted,
                 }}>{selected ? selected.label : placeholder}</RNText>
                 {selected && selected.note ? (
@@ -557,7 +622,7 @@ export function Select({
                   </RNText>
                 ) : null}
               </View>
-              <View style={[styles.selectCaret, open && { backgroundColor: colors.primarySoft }]}>
+              <View style={styles.selectCaret}>
                 <Icon name="chevron" size={14} color={open ? colors.primary : colors.textSoft}
                   style={{ transform: [{ rotate: open ? '270deg' : '90deg' }] }} />
               </View>
@@ -584,8 +649,7 @@ export function Select({
 }
 
 /**
- * The panel itself, built to one reference: a folder-tab strip across the top,
- * and a white card of rows sitting under it.
+ * The panel itself: a white card of rows, under the field it belongs to.
  *
  * Two things it deliberately is not:
  *
@@ -662,48 +726,16 @@ function SelectPanel({
             },
           ]}>
 
-          {/* The strip. Folder tabs on a recessed ground: the one in force is a
-              raised white tab with a rule under its label, the rest sit flat.
-              With no groups to switch between it carries the title instead, so
-              the panel always opens with the same shape at the top. */}
-          <View style={styles.selectStrip}>
-            {tabs ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                style={{ flexGrow: 0, flexShrink: 1 }}
-                contentContainerStyle={{ alignItems: 'stretch' }}>
-                {tabs.map(g => {
-                  const on = (g.value || null) === (group || null);
-                  return (
-                    <Press key={String(g.value)} onPress={() => onGroup(g.value || null)}
-                      accessibilityRole="tab" accessibilityState={{ selected: on }}>
-                      <View style={[styles.selectTab, on && styles.selectTabOn]}>
-                        <RNText numberOfLines={1} style={{
-                          ...type.body, fontWeight: '700',
-                          color: on ? colors.text : colors.textSoft,
-                        }}>{g.label}</RNText>
-                        <View style={[styles.selectTabRule, on && styles.selectTabRuleOn]} />
-                      </View>
-                    </Press>
-                  );
-                })}
-              </ScrollView>
-            ) : (
-              <View style={{ flex: 1, justifyContent: 'center', paddingLeft: spacing.md }}>
-                <RNText numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>
-                  {title}
-                </RNText>
-              </View>
-            )}
-            <Press onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
-              <View style={styles.selectStripClose}>
-                <Icon name="chevron" size={14} color={colors.textSoft}
-                  style={{ transform: [{ rotate: '270deg' }] }} />
-              </View>
-            </Press>
-          </View>
-
-          {/* The card of rows, layered over the strip. */}
+          {/* One plain card, opening from the field. Where the list has groups
+              they sit across the top as the same underlined tabs every module
+              uses. Tapping anywhere outside closes it. */}
           <View style={[styles.selectCard, shadow.floating]}>
+            {tabs ? (
+              <View style={styles.selectTabs}>
+                <TabRail value={group || ''} onChange={(v) => onGroup(v || null)}
+                  tabs={tabs.map(g => ({ id: g.value || '', label: groupName(g.label) }))} />
+              </View>
+            ) : null}
             {showSearch ? (
               <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.md }}>
                 <SearchField value={query} onChangeText={onQuery} placeholder="Type to narrow the list…"
@@ -727,17 +759,17 @@ function SelectPanel({
                     <View style={styles.optionRow}>
                       <View style={[styles.optionMark, on && styles.optionMarkOn]}>
                         {o.icon
-                          ? <Icon name={o.icon} size={17} color={on ? '#fff' : colors.primary} />
+                          ? <Icon name={o.icon} size={17} color={on ? '#fff' : colors.textSoft} />
                           : (
                             <RNText numberOfLines={1} style={{
-                              ...type.small, fontWeight: '800', fontSize: 12,
-                              color: on ? '#fff' : colors.primary,
+                              ...type.small, fontWeight: '600', fontSize: 12,
+                              color: on ? '#fff' : colors.textSoft,
                             }}>{o.mark || initialsOf(o.label)}</RNText>
                           )}
                       </View>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <RNText numberOfLines={1} style={{
-                          ...type.body, fontWeight: '700',
+                          ...type.body, fontWeight: on ? '600' : '500',
                           color: on ? colors.primary : colors.text,
                         }}>{o.label}</RNText>
                         {o.note ? (
@@ -765,6 +797,9 @@ function SelectPanel({
   );
 }
 
+// The school's levels are stored in lower case; JHS is an abbreviation.
+const groupName = (l) => (/^(jhs|shs)$/i.test(l) ? String(l).toUpperCase() : l);
+
 // The fallback marker on an option row, used when the option carries no `mark`
 // of its own. Word initials, plus a trailing number when the name ends in one:
 // "Basic 4" → B4, "Nursery 1" → N1, "English Language" → EL, "Cash" → CA.
@@ -788,15 +823,17 @@ function initialsOf(label) {
 }
 
 export function SearchField({ value, onChangeText, placeholder = 'Search…', onClear }) {
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={styles.search}>
+    <View style={[styles.search, focused && styles.inputOn]}>
       <Icon name="search" size={17} color={colors.faint} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
-        style={[styles.input, { paddingVertical: Platform.OS === 'web' ? 11 : 9 }]}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={styles.input}
         returnKeyType="search"
         accessibilityLabel={placeholder}
       />
@@ -810,11 +847,8 @@ export function SearchField({ value, onChangeText, placeholder = 'Search…', on
 
 export function DateField({ label, value, onChange, hint }) {
   return (
-    <Field
-      label={label} value={value} onChangeText={onChange}
-      placeholder="YYYY-MM-DD" keyboardType={Platform.OS === 'web' ? 'default' : 'numbers-and-punctuation'}
-      icon="calendar" hint={hint} maxLength={10}
-    />
+    <Field date label={label} value={value} onChangeText={onChange} hint={hint}
+      icon={Platform.OS === 'web' ? undefined : 'calendar'} />
   );
 }
 
@@ -835,23 +869,28 @@ export function Row({ left, right, onPress, style }) {
  * is one — a teacher scanning a roll recognises the photograph long before the
  * name.
  */
-export function ListRow({ title, subtitle, meta, icon, iconTone, right, onPress, badge, avatar, style, last }) {
+export function ListRow({ title, subtitle, meta, icon, iconTone, right, actions, onPress, badge, avatar, style, last }) {
+  // Two buttons beside a name leave the name four words wide on a handset, so
+  // there they go on a line of their own.
+  const below = useLayout().isPhone;
   const body = (
     <View style={[styles.listRow, !last && styles.listRowDivider, style]}>
       {avatar || (icon ? <IconTile name={icon} tone={iconTone} size={38} /> : null)}
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <RNText numberOfLines={2} style={{ ...type.body, fontWeight: '700', color: colors.text, flexShrink: 1 }}>{title}</RNText>
+          <RNText numberOfLines={2} style={{ ...type.body, fontWeight: '600', color: colors.text, flexShrink: 1 }}>{title}</RNText>
           {badge ? <View style={{ flexShrink: 0 }}>{badge}</View> : null}
         </View>
         {subtitle ? <Muted numberOfLines={1} style={{ marginTop: 2 }}>{subtitle}</Muted> : null}
         {meta ? <View style={{ marginTop: 6 }}>{meta}</View> : null}
+        {actions && below ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>{actions}</View> : null}
       </View>
       {right ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>{right}</View> : null}
+      {actions && !below ? <View style={{ flexDirection: 'row', gap: 8, flexShrink: 0 }}>{actions}</View> : null}
       {onPress ? <Icon name="chevron" size={16} color={colors.faint} /> : null}
     </View>
   );
-  return onPress ? <Press onPress={onPress} accessibilityRole="button">{body}</Press> : body;
+  return onPress ? <Press onPress={onPress} hover accessibilityRole="button">{body}</Press> : body;
 }
 
 /**
@@ -861,12 +900,12 @@ export function ListRow({ title, subtitle, meta, icon, iconTone, right, onPress,
  */
 export function MenuRow({ icon, label, iconTone = 'primary', onPress, right, danger, last, hint }) {
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+    <Press onPress={onPress} hover accessibilityRole="button" accessibilityLabel={label}>
       <View style={[styles.menuRow, !last && styles.listRowDivider]}>
         <IconTile name={icon} tone={danger ? 'danger' : iconTone} size={34} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <RNText numberOfLines={1} style={{
-            ...type.body, fontWeight: '600',
+            ...type.body, fontWeight: '500',
             color: danger ? colors.danger : colors.text,
           }}>{label}</RNText>
           {hint ? <Muted numberOfLines={1} style={{ marginTop: 1 }}>{hint}</Muted> : null}
@@ -895,31 +934,12 @@ export function DataTable({ columns, rows, keyExtractor, onRowPress, empty = 'No
 
   if (!layout.canTable) {
     return (
-      <AppearList style={{ gap: 8 }}>
-        {rows.map((r, i) => {
-          const body = (
-            <View style={styles.stackCard}>
-              {columns.map(c => {
-                const v = c.render ? c.render(r) : r[c.key];
-                if (v == null || v === '') return null;
-                return (
-                  <View key={c.key} style={styles.stackLine}>
-                    <Micro style={{ flexShrink: 0 }}>{c.label}</Micro>
-                    <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                      {typeof v === 'string' || typeof v === 'number'
-                        ? <RNText numberOfLines={2} style={{ ...type.small, fontWeight: '600', color: colors.text, textAlign: 'right' }}>{v}</RNText>
-                        : v}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          );
-          return onRowPress
-            ? <Press key={key(r, i)} onPress={() => onRowPress(r)}>{body}</Press>
-            : <View key={key(r, i)}>{body}</View>;
-        })}
-      </AppearList>
+      <View>
+        {rows.map((r, i) => (
+          <StackRow key={key(r, i)} order={i} columns={columns} row={r}
+            last={i === rows.length - 1} onPress={onRowPress} />
+        ))}
+      </View>
     );
   }
 
@@ -929,7 +949,7 @@ export function DataTable({ columns, rows, keyExtractor, onRowPress, empty = 'No
         <View style={styles.tableHead}>
           {columns.map(c => (
             <View key={c.key} style={{ width: c.width, flex: c.width ? undefined : 1, alignItems: align(c.align) }}>
-              <Micro>{c.label}</Micro>
+              <Micro color={colors.muted}>{c.label}</Micro>
             </View>
           ))}
         </View>
@@ -938,15 +958,13 @@ export function DataTable({ columns, rows, keyExtractor, onRowPress, empty = 'No
             <View style={[styles.tableRow, dense && { paddingVertical: 8 }]}>
               {columns.map(c => (
                 <View key={c.key} style={{ width: c.width, flex: c.width ? undefined : 1, alignItems: align(c.align) }}>
-                  {c.render
-                    ? c.render(r)
-                    : <RNText numberOfLines={1} style={{ ...type.small, color: colors.textSoft, fontWeight: '500' }}>{r[c.key] ?? '—'}</RNText>}
+                  {inked(c.render ? c.render(r) : (r[c.key] ?? '—'), c)}
                 </View>
               ))}
             </View>
           );
           return onRowPress
-            ? <Press key={key(r, i)} onPress={() => onRowPress(r)}>{body}</Press>
+            ? <Press key={key(r, i)} hover onPress={() => onRowPress(r)}>{body}</Press>
             : <View key={key(r, i)}>{body}</View>;
         })}
       </View>
@@ -954,30 +972,153 @@ export function DataTable({ columns, rows, keyExtractor, onRowPress, empty = 'No
   );
 }
 
+// A column's renderer may hand back plain text. Dropped into a View as it is, a
+// browser sets it in its own serif — so it is wrapped here, once.
+const isBlank = (v) => v == null || v === '' || v === '—' || v === false
+  || (React.isValidElement(v) && v.type === RNText && isBlank(v.props.children));
+
+// `canteen_supplies` is what the ledger stores, not what a person reads.
+const sentence = (s) => { const t = String(s).replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+function inked(v, c = {}, style) {
+  if (c.key === 'category' && typeof v === 'string') v = sentence(v);
+  if (typeof v !== 'string' && typeof v !== 'number') return v;
+  return (
+    <RNText numberOfLines={2} style={[
+      type.small, { color: colors.textSoft, textAlign: c.align === 'right' ? 'right' : 'left' },
+      c.align === 'right' && { color: colors.text, fontVariant: ['tabular-nums'] }, style,
+    ]}>{v}</RNText>
+  );
+}
+
+const TITLE_KEYS = /^(name|full_name|student|student_name|pupil|staff|staff_name|person|title|subject|item|item_name|description|label|payee)$/i;
+
+/**
+ * A table's row on a phone: what it is on the left, what it comes to on the
+ * right, the rest on a line beneath, and anything to press under that.
+ *
+ * It used to be a bordered card per row with every column on its own line —
+ * eight lines for one member of staff, five people to a screen, and a card
+ * inside a card. This is a list, so a thumb can run down it.
+ *
+ * Which column is which is worked out from the columns themselves: the name is
+ * the one that names, the figure is the last right-aligned one, a column with
+ * no heading holds buttons. A table that knows better says so with
+ * `phone: 'title' | 'value' | 'hide'`.
+ */
+// A badge that says Active, or a class name, needs no word under it.
+const SELF_EVIDENT = /^time$|^(status|class_name|class|amount|state)$/;
+
+function StackRow({ columns, row, onPress, last, order }) {
+  const cells = columns
+    .filter(c => c.phone !== 'hide')
+    .map(c => ({ c, v: c.render ? c.render(row) : row[c.key] }))
+    .filter(x => !isBlank(x.v));
+  const actions = cells.filter(x => !x.c.label && x.c.phone !== 'title');
+  const named = cells.filter(x => x.c.label || x.c.phone === 'title');
+  const title = named.find(x => x.c.phone === 'title')
+    || named.find(x => TITLE_KEYS.test(x.c.key)) || named[0];
+  const value = named.find(x => x.c.phone === 'value')
+    || [...named].reverse().find(x => x !== title && x.c.align === 'right');
+  const rest = named.filter(x => x !== title && x !== value);
+
+  const body = (
+    <View style={[styles.stackRow, !last && styles.listRowDivider]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {title ? inked(title.v, {}, { ...type.body, fontWeight: '600', color: colors.text }) : null}
+        </View>
+        {value ? (
+          <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '50%' }}>
+            {inked(value.v, value.c, { ...type.body, fontWeight: '600' })}
+            {SELF_EVIDENT.test(value.c.key) ? null : <RNText numberOfLines={1} style={{ ...type.micro, fontWeight: '400', color: colors.muted }}>{value.c.label}</RNText>}
+          </View>
+        ) : null}
+        {onPress ? <Icon name="chevron" size={16} color={colors.faint} /> : null}
+      </View>
+      {rest.length ? (
+        <View style={styles.stackRest}>
+          {rest.map(x => (
+            <View key={x.c.key} style={styles.stackPair}>
+              <RNText style={{ ...type.small, color: colors.muted }}>{x.c.label}</RNText>
+              <View style={{ flexShrink: 1, minWidth: 0 }}>{inked(x.v, {}, { color: colors.text })}</View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {actions.length ? (
+        <View style={styles.stackActions}>
+          {actions.map(x => <View key={x.c.key}>{inked(x.v, x.c)}</View>)}
+        </View>
+      ) : null}
+    </View>
+  );
+  const shown = onPress ? <Press onPress={() => onPress(row)} accessibilityRole="button">{body}</Press> : body;
+  // The rows a person can see come in one after another; the hundredth does not.
+  return order < 10 ? <Appear delay={Math.min(order, motion.staggerMax) * motion.stagger}>{shown}</Appear> : shown;
+}
+
 const align = (a) => (a === 'right' ? 'flex-end' : a === 'center' ? 'center' : 'flex-start');
 
 // ── figures ─────────────────────────────────────────────────────────────────
-export function StatCard({ label, value, tone, icon, note, onPress, style }) {
-  const fg = tone === 'success' ? colors.success
+/**
+ * A figure that counts up to itself once: 140, GHS 36,770.00, 50%. Anything
+ * with words or two numbers in it ("0 of 12", "First Term") is left alone.
+ */
+function useFigure(value) {
+  const m = /^(GHS |-)?([\d,]+)(\.\d+)?(%)?$/.exec(String(value ?? ''));
+  const n = m ? Number((m[2] + (m[3] || '')).replace(/,/g, '')) : 0;
+  const at = useCountUp(n, { enabled: !!m && n > 0 });
+  if (!m || at === n) return value;
+  const places = m[3] ? m[3].length - 1 : 0;
+  const [whole, part] = at.toFixed(places).split('.');
+  const grouped = m[2].includes(',') || n < 1000 ? whole.replace(/\B(?=(\d{3})+$)/g, ',') : whole;
+  return `${m[1] || ''}${grouped}${part ? `.${part}` : ''}${m[4] || ''}`;
+}
+
+/** "0", "GHS 0.00", "0%", "—": a figure with nothing wrong with it. */
+const isNothing = (v) => v == null || !/[1-9]/.test(String(v));
+
+/**
+ * One figure, its name above it and what qualifies it below.
+ *
+ * The figure is ink. It turns red or amber only when it is bad news AND there
+ * is some of it: "GHS 0.00 outstanding" in red is an alarm about nothing, and
+ * a row of four figures in four colours has told the reader nothing either.
+ */
+export function StatCard({ label, value, tone, icon, note, action, extra, onPress, style }) {
+  const inside = useContext(OnSurfaceCtx);
+  const layout = useLayout();
+  const shown = useFigure(value);
+  const fg = isNothing(value) ? colors.text
     : tone === 'danger' ? colors.danger
     : tone === 'warning' ? colors.warning
-    : tone === 'data' ? colors.data
     : colors.text;
   const body = (
-    <View style={[styles.stat, shadow.rest, style]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Micro numberOfLines={1} style={{ flexShrink: 1 }}>{label}</Micro>
-        {icon ? <Icon name={icon} size={16} color={colors.faint} /> : null}
+    <View style={[styles.stat, inside && styles.statFlat, style]}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+        <RNText numberOfLines={2} style={{ ...type.small, color: colors.muted, flexShrink: 1 }}>{label}</RNText>
+        {icon ? (!layout.isDesktop && !inside
+          ? <IconTile name={icon} size={32} />
+          : <Icon name={icon} size={17} color={colors.faint} />) : null}
       </View>
       <RNText
-        numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}
-        style={{ ...type.numeric, fontSize: figureSize(value), color: fg, marginTop: 9 }}
-      >{value}</RNText>
-      {note ? <Muted numberOfLines={2} style={{ marginTop: 3 }}>{note}</Muted> : null}
+        // Shrinks to fit on a phone app. A browser cannot, so there it may wrap:
+        // half an amount of money is worse than two lines of it.
+        numberOfLines={Platform.OS === 'web' ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.6}
+        style={{ ...type.numeric, fontSize: figureSize(value), lineHeight: 30, color: fg, marginTop: 4 }}
+        // Read out as it ends up, not as it counts.
+        accessibilityLabel={shown === value ? undefined : String(value)}
+      >{shown}</RNText>
+      {note ? <RNText numberOfLines={2} style={{ ...type.micro, fontWeight: '400', color: colors.muted, marginTop: 2 }}>{note}</RNText> : null}
+      {extra || null}
+      {typeof action === 'string'
+        ? <RNText style={{ ...type.small, color: colors.primary, fontWeight: '600', marginTop: 8 }}>{action}</RNText>
+        : action || null}
     </View>
   );
   return onPress
-    ? <Press onPress={onPress} accessibilityRole="button" style={{ flexGrow: 1 }}>{body}</Press>
+    ? <Press onPress={onPress} accessibilityRole="button" style={{ flexGrow: 1 }} fill>{body}</Press>
     : body;
 }
 
@@ -993,7 +1134,9 @@ export function Grid({ children, min = 168, gap = spacing.md, columns, stagger =
   const layout = useLayout();
   const [width, setWidth] = useState(0);
   const items = React.Children.toArray(children).filter(Boolean);
-  const wanted = columns || layout.columns;
+  const most = columns || layout.columns;
+  // Four in a row of three leaves one on its own under them. Two and two.
+  const wanted = !columns && most === 3 && items.length === 4 ? 2 : most;
 
   const fit = width > 0 ? Math.max(1, Math.floor((width + gap) / (min + gap))) : wanted;
   const cols = Math.max(1, Math.min(wanted, fit, items.length || 1));
@@ -1013,7 +1156,7 @@ export function Grid({ children, min = 168, gap = spacing.md, columns, stagger =
           </View>
         );
         return stagger
-          ? <Appear key={i} delay={Math.min(i, motion.staggerMax) * motion.stagger} distance={8}
+          ? <Appear key={i} delay={Math.min(i, motion.staggerMax) * motion.stagger} distance={6} fill
               style={basis ? { width: basis } : { flexGrow: 1, flexBasis: `${Math.floor(1000 / cols) / 10}%`, minWidth: min }}>
               {child}
             </Appear>
@@ -1061,7 +1204,7 @@ export function ProgressBar({ value, max = 100, tone = 'primary', height = 9, la
  * no such trap: each one is a bar placed by trigonometry, so what you compute
  * is exactly what is drawn, on a handset and in a browser alike.
  */
-export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'primary', label, segments = 44 }) {
+export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'primary', label, spoken, segments = 44 }) {
   const reduced = useReducedMotion();
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
   const fill = tone === 'success' ? colors.success : tone === 'danger' ? colors.danger
@@ -1087,16 +1230,26 @@ export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'prim
 
   const lit = Math.round((shown / 100) * segments);
   const r = (size - thickness) / 2;
+  const round = 2 * Math.PI * r;
+  const ring = (stroke, dash) => React.createElement('circle', {
+    cx: size / 2, cy: size / 2, r, fill: 'none', stroke, strokeWidth: thickness,
+    strokeLinecap: 'round', strokeDasharray: dash, transform: `rotate(-90 ${size / 2} ${size / 2})`,
+  });
   const len = Math.max(4, thickness * 1.05);
 
   return (
     <View
       style={{ width: size, height: size }}
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={spoken || label}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
     >
-      {Array.from({ length: segments }).map((_, i) => {
+      {/* A browser draws the arc itself; the phone, with no SVG to draw it
+          with, places the segments described above. */}
+      {Platform.OS === 'web' ? React.createElement('svg', {
+        width: size, height: size, 'aria-hidden': true, style: { display: 'block' },
+      }, ring(track), shown > 0.5 ? ring(fill, `${(shown / 100) * round} ${round}`) : null)
+      : Array.from({ length: segments }).map((_, i) => {
         // Twelve o'clock is 0 and it runs clockwise, the way a person reads a
         // dial rather than the way trigonometry numbers one.
         const a = (i / segments) * Math.PI * 2 - Math.PI / 2;
@@ -1116,12 +1269,12 @@ export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'prim
       })}
       <View style={{ ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' }}>
         <RNText style={{
-          ...type.body, fontWeight: '800', fontSize: Math.round(size * 0.25),
+          ...type.body, fontWeight: '700', fontSize: Math.round(size * 0.25),
           color: tone === 'chrome' ? '#fff' : colors.text, fontVariant: ['tabular-nums'],
         }}>{Math.round(shown)}%</RNText>
         {label ? (
           <RNText numberOfLines={1} style={{
-            ...type.small, fontSize: 9.5,
+            ...type.small, fontSize: 12,
             color: tone === 'chrome' ? 'rgba(255,255,255,0.72)' : colors.muted,
           }}>{label}</RNText>
         ) : null}
@@ -1132,7 +1285,7 @@ export function ProgressRing({ value = 0, size = 76, thickness = 8, tone = 'prim
 
 // ── labels ──────────────────────────────────────────────────────────────────
 const BADGE_TONES = {
-  neutral: { bg: colors.borderSoft,  fg: colors.muted },
+  neutral: { bg: colors.borderSoft,  fg: colors.textSoft },
   primary: { bg: colors.primarySoft, fg: colors.primary },
   success: { bg: palette.green100,   fg: palette.green700 },
   danger:  { bg: palette.red100,     fg: palette.red700 },
@@ -1149,7 +1302,7 @@ export function Badge({ label, tone = 'neutral', icon, style }) {
   return (
     <View style={[styles.badge, { backgroundColor: t.bg }, style]}>
       {icon ? <Icon name={icon} size={11} color={t.fg} /> : null}
-      <RNText numberOfLines={1} style={{ ...type.small, fontSize: 11, color: t.fg, fontWeight: '700', letterSpacing: 0.1 }}>{label}</RNText>
+      <RNText numberOfLines={1} style={{ ...type.small, fontSize: 12, color: t.fg, fontWeight: '600' }}>{label}</RNText>
     </View>
   );
 }
@@ -1170,7 +1323,7 @@ export function SegmentedControl({ value, options, onChange, style }) {
   const [w, setW] = useState(0);
   const idx = Math.max(0, options.findIndex(o => String(o.value) === String(value)));
   const x = useEased(idx);
-  const cell = options.length ? (w - 8) / options.length : 0;
+  const cell = options.length ? (w - 6) / options.length : 0;
 
   return (
     <View style={[styles.segment, style]} onLayout={e => setW(e.nativeEvent.layout.width)}>
@@ -1190,8 +1343,8 @@ export function SegmentedControl({ value, options, onChange, style }) {
             key={String(o.value)} accessibilityRole="tab" accessibilityState={{ selected: on }}
             onPress={() => onChange(o.value)} style={styles.segmentItem}
           >
-            {o.icon ? <Icon name={o.icon} size={15} color={on ? colors.primary : colors.muted} /> : null}
-            <RNText numberOfLines={1} style={{ ...type.small, fontWeight: '700', color: on ? colors.primary : colors.muted }}>
+            {o.icon ? <Icon name={o.icon} size={15} color={on ? colors.text : colors.muted} /> : null}
+            <RNText numberOfLines={1} style={{ ...type.small, fontWeight: on ? '600' : '500', color: on ? colors.text : colors.muted }}>
               {o.label}
             </RNText>
           </Pressable>
@@ -1207,30 +1360,113 @@ export function SegmentedControl({ value, options, onChange, style }) {
  */
 export function Tabs({ value, options, onChange, style }) {
   return (
-    <ScrollView
-      horizontal showsHorizontalScrollIndicator={false}
-      contentContainerStyle={[{ gap: 7, paddingVertical: 2 }, style]}
-    >
-      {options.map(o => {
-        const on = String(o.value) === String(value);
-        return (
-          <Press key={String(o.value)} onPress={() => onChange(o.value)}
-            accessibilityRole="tab" accessibilityState={{ selected: on }}>
-            <View style={[styles.tab, on && styles.tabOn]}>
-              {o.icon ? <Icon name={o.icon} size={15} color={on ? '#fff' : colors.muted} /> : null}
-              <RNText numberOfLines={1} style={{ ...type.small, fontWeight: '700', color: on ? '#fff' : colors.textSoft }}>
-                {o.label}
+    <TabRail variant="chip" value={value} onChange={onChange} contentStyle={style}
+      tabs={options.map(o => ({ id: o.value, label: o.label, icon: o.icon, badge: o.count, quiet: true }))} />
+  );
+}
+
+/**
+ * Every row of tabs in the app: a module's, the ones inside a tab, a filter.
+ *
+ * One line, always. Where they do not fit they scroll, and the one you are on
+ * is brought into view — the strip used to open at its left-hand end, so a
+ * bookmark to Finance → Audit showed eleven tabs none of which was lit. With a
+ * mouse there is nothing to swipe, so an arrow appears at whichever end has
+ * more.
+ *
+ *   line  a module's own tabs. The rule under the chosen one slides to it.
+ *   chip  a level down: filled when chosen, so it cannot be mistaken for the
+ *         strip above it.
+ */
+export function TabRail({ tabs, value, onChange, variant = 'line', style, contentStyle }) {
+  const layout = useLayout();
+  const reduced = useReducedMotion();
+  const scroller = useRef(null);
+  const boxes = useRef({});
+  const placed = useRef(false);
+  const x = useRef(new Animated.Value(0)).current;
+  const w = useRef(new Animated.Value(0)).current;
+  const [view, setView] = useState(0);
+  const [content, setContent] = useState(0);
+  const [at, setAt] = useState(0);
+  const line = variant === 'line';
+
+  const settle = useCallback(() => {
+    const b = boxes.current[String(value)];
+    if (!b || !view) return;
+    const first = !placed.current; placed.current = true;
+    if (scroller.current && content > view) {
+      const to = Math.max(0, Math.min(content - view, b.x + b.width / 2 - view / 2));
+      scroller.current.scrollTo({ x: to, y: 0, animated: !first && !reduced });
+      setAt(to);
+    }
+    if (!line) return;
+    if (first || reduced) { x.setValue(b.x); w.setValue(b.width); return; }
+    Animated.parallel([
+      Animated.timing(x, { toValue: b.x, duration: motion.medium, easing: EASE_OUT, useNativeDriver: false }),
+      Animated.timing(w, { toValue: b.width, duration: motion.medium, easing: EASE_OUT, useNativeDriver: false }),
+    ]).start();
+  }, [value, view, content, line, reduced, x, w]);
+  React.useEffect(() => { settle(); }, [settle]);
+
+  const by = (dir) => {
+    const to = Math.max(0, Math.min(content - view, at + dir * view * 0.7));
+    if (scroller.current) scroller.current.scrollTo({ x: to, y: 0, animated: !reduced });
+    setAt(to);
+  };
+  const more = layout.isDesktop && content > view + 4;
+
+  return (
+    <View style={[line && styles.railLine, style]} accessibilityRole="tablist">
+      <ScrollView
+        ref={scroller} horizontal showsHorizontalScrollIndicator={false} scrollEventThrottle={32}
+        onLayout={e => setView(e.nativeEvent.layout.width)}
+        onContentSizeChange={(cw) => setContent(cw)}
+        onScroll={e => setAt(e.nativeEvent.contentOffset.x)}
+        contentContainerStyle={[line ? styles.railLineBody : styles.railChipBody, contentStyle]}
+      >
+        {tabs.map(t => {
+          const on = String(t.id) === String(value);
+          const ink = line ? (on ? colors.primary : colors.muted) : (on ? '#fff' : colors.textSoft);
+          return (
+            <Pressable
+              key={String(t.id)} onPress={() => onChange(t.id)}
+              accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on}
+              onLayout={e => {
+                boxes.current[String(t.id)] = e.nativeEvent.layout;
+                if (on) settle();
+              }}
+              style={line ? styles.railTab : [styles.tab, !layout.isDesktop && { minHeight: 44 }, on && styles.tabOn]}
+            >
+              {t.icon ? <Icon name={t.icon} size={15} color={ink} /> : null}
+              <RNText numberOfLines={1} style={{ ...type.small, fontSize: line ? 14 : 13, fontWeight: on ? '600' : '500', color: ink }}>
+                {t.label}
               </RNText>
-              {o.count != null && o.count !== 0 ? (
-                <View style={[styles.tabCount, on && { backgroundColor: 'rgba(255,255,255,0.26)' }]}>
-                  <RNText style={{ ...type.small, fontSize: 10.5, fontWeight: '800', color: on ? '#fff' : colors.primary }}>{o.count}</RNText>
+              {t.badge ? (
+                <View style={[styles.tabCount, !t.quiet && { backgroundColor: colors.danger }, on && !line && { backgroundColor: 'rgba(255,255,255,0.24)' }]}>
+                  <RNText style={{ ...type.micro, fontWeight: '600', color: on || !t.quiet ? '#fff' : colors.textSoft }}>{t.badge}</RNText>
                 </View>
               ) : null}
-            </View>
-          </Press>
-        );
-      })}
-    </ScrollView>
+            </Pressable>
+          );
+        })}
+        {line ? <Animated.View pointerEvents="none" style={[styles.railMark, { width: w, transform: [{ translateX: x }] }]} /> : null}
+      </ScrollView>
+      {more && at > 4 ? <RailArrow side="left" onPress={() => by(-1)} /> : null}
+      {more && at < content - view - 4 ? <RailArrow side="right" onPress={() => by(1)} /> : null}
+    </View>
+  );
+}
+
+function RailArrow({ side, onPress }) {
+  return (
+    <View style={[styles.railArrow, side === 'left' ? { left: 0 } : { right: 0 }]}>
+      <Pressable onPress={onPress} accessibilityRole="button" style={styles.railArrowBtn}
+        accessibilityLabel={side === 'left' ? 'Earlier tabs' : 'More tabs'}>
+        <Icon name="chevron" size={16} color={colors.textSoft}
+          style={side === 'left' ? { transform: [{ rotate: '180deg' }] } : null} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -1261,9 +1497,11 @@ export function CheckRow({ checked, onToggle, title, subtitle, right, avatar, di
       accessibilityRole="checkbox" accessibilityState={{ checked: !!checked, disabled: !!disabled }}
     >
       <View style={[styles.checkRow, checked && styles.checkRowOn, disabled && { opacity: 0.5 }]}>
-        <View style={[styles.box, checked && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-          {checked ? <Icon name="tick" size={13} color="#fff" /> : null}
-        </View>
+        <Pop on={!!checked}>
+          <View style={[styles.box, checked && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
+            {checked ? <Icon name="tick" size={13} color="#fff" /> : null}
+          </View>
+        </Pop>
         {avatar || null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <RNText numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>{title}</RNText>
@@ -1309,8 +1547,8 @@ export function Avatar({ name, photo, size = 40, tone = 'primary', ring, square 
   const [broken, setBroken] = useState(false);
   const initials = useMemo(() => String(name || '?')
     .split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?', [name]);
-  const bg = tone === 'chrome' ? 'rgba(255,255,255,0.18)' : colors.primarySoft;
-  const fg = tone === 'chrome' ? '#fff' : colors.primary;
+  const bg = tone === 'chrome' ? 'rgba(255,255,255,0.18)' : colors.borderSoft;
+  const fg = tone === 'chrome' ? '#fff' : colors.textSoft;
   const show = photo && !broken;
   return (
     <View style={{
@@ -1329,7 +1567,7 @@ export function Avatar({ name, photo, size = 40, tone = 'primary', ring, square 
           style={{ width: '100%', height: '100%' }} resizeMode="cover"
         />
       ) : (
-        <RNText style={{ ...type.body, color: fg, fontWeight: '800', fontSize: Math.round(size * 0.36) }}>{initials}</RNText>
+        <RNText style={{ ...type.body, color: fg, fontWeight: '600', fontSize: Math.max(12, Math.round(size * 0.36)), lineHeight: undefined }}>{initials}</RNText>
       )}
     </View>
   );
@@ -1343,13 +1581,13 @@ export function Avatar({ name, photo, size = 40, tone = 'primary', ring, square 
 // pale violet mark on it, which was right when this only ever sat on a dark
 // header. There is no dark header any more, and the default rendered as an
 // invisible white square on the sign-in page of a school with no crest set.
-export function Crest({ logo, size = 40, tone = 'light', rounded = true }) {
+export function Crest({ logo, name, size = 40, tone = 'light', rounded = true }) {
   const [broken, setBroken] = useState(false);
   const ok = logo && !broken;
   const bg = ok
     ? '#fff'
     : tone === 'chrome' ? 'rgba(255,255,255,0.13)' : colors.primarySoft;
-  const fg = tone === 'chrome' ? palette.violet300 : colors.primary;
+  const fg = tone === 'chrome' ? '#fff' : colors.primary;
   return (
     <View style={{
       width: size, height: size, borderRadius: rounded ? size * 0.28 : 0,
@@ -1360,7 +1598,13 @@ export function Crest({ logo, size = 40, tone = 'light', rounded = true }) {
         <Image source={{ uri: logo }} onError={() => setBroken(true)} accessibilityLabel="School crest"
           style={{ width: '100%', height: '100%' }} resizeMode="contain" />
       ) : (
-        <Icon name="school" size={Math.round(size * 0.55)} color={fg} />
+        // No crest uploaded yet: the school's own initials rather than a
+        // picture of somebody else's building.
+        name ? (
+          <RNText style={{ ...type.heading, color: fg, fontSize: Math.round(size * 0.38), lineHeight: undefined }}>
+            {String(name).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()}
+          </RNText>
+        ) : <Icon name="school" size={Math.round(size * 0.55)} color={fg} />
       )}
     </View>
   );
@@ -1504,9 +1748,9 @@ export function Skeleton({ rows = 4, height = 56 }) {
 export function EmptyState({ icon = 'note', title, message, action }) {
   return (
     <View style={{ alignItems: 'center', paddingVertical: spacing.xl, gap: 7 }}>
-      <IconTile name={icon} size={56} tone="primary" />
+      <Icon name={icon} size={28} color={colors.faint} />
       {title ? <Heading style={{ marginTop: 6, textAlign: 'center' }}>{title}</Heading> : null}
-      {message ? <Muted style={{ textAlign: 'center', maxWidth: 380 }}>{message}</Muted> : null}
+      {message ? <Muted style={{ textAlign: 'center', maxWidth: 420 }}>{message}</Muted> : null}
       {action ? <View style={{ marginTop: 10 }}>{action}</View> : null}
     </View>
   );
@@ -1537,10 +1781,8 @@ function Note({ message, tone, icon, style }) {
         accessibilityRole={tone === 'danger' ? 'alert' : 'text'}
         accessibilityLiveRegion={tone === 'danger' ? 'assertive' : 'polite'}
       >
-        <View style={[styles.noteDot, { backgroundColor: t.fg }]}>
-          <Icon name={icon} size={11} color={t.bg} />
-        </View>
-        <RNText style={{ ...type.small, color: t.fg, flex: 1, fontWeight: '600', lineHeight: 18 }}>{message}</RNText>
+        <Icon name={icon} size={16} color={t.fg} />
+        <RNText style={{ ...type.small, color: t.fg, flex: 1, fontWeight: '500', lineHeight: 18 }}>{message}</RNText>
       </View>
     </Appear>
   );
@@ -1632,8 +1874,7 @@ export function Hero({ crest, eyebrow, title, subtitle, right, tone = 'brand', c
   const layout = useLayout();
   return (
     <Appear distance={12}>
-      <Gradient colors={gradients[tone] || gradients.brand} angle={128} style={[styles.hero, shadow.raised]}>
-        <View pointerEvents="none" style={styles.heroGlow} />
+      <Gradient colors={gradients[tone] || gradients.brand} angle={128} style={styles.hero}>
         <View style={{
           flexDirection: layout.isPhone ? 'column' : 'row',
           alignItems: layout.isPhone ? 'flex-start' : 'center', gap: spacing.lg,
@@ -1641,8 +1882,8 @@ export function Hero({ crest, eyebrow, title, subtitle, right, tone = 'brand', c
           {crest ? <View>{crest}</View> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             {eyebrow ? (
-              <RNText numberOfLines={1} style={{ ...type.micro, color: 'rgba(255,255,255,0.72)' }}>
-                {String(eyebrow).toUpperCase()}
+              <RNText numberOfLines={1} style={{ ...type.micro, color: 'rgba(255,255,255,0.82)' }}>
+                {eyebrow}
               </RNText>
             ) : null}
             <RNText numberOfLines={2} style={{
@@ -1667,12 +1908,12 @@ export function Hero({ crest, eyebrow, title, subtitle, right, tone = 'brand', c
 export function HeroStat({ label, value, tone = 'light', note }) {
   return (
     <View style={styles.heroStat}>
-      <RNText style={{ ...type.micro, color: 'rgba(255,255,255,0.66)' }}>{String(label).toUpperCase()}</RNText>
+      <RNText style={{ ...type.micro, color: 'rgba(255,255,255,0.8)' }}>{label}</RNText>
       <RNText numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{
         ...type.body, color: tone === 'danger' ? palette.gold400 : '#fff',
-        fontSize: figureSize(value, 19), fontWeight: '800', marginTop: 3, fontVariant: ['tabular-nums'],
+        fontSize: figureSize(value, 19), fontWeight: '700', marginTop: 3, fontVariant: ['tabular-nums'],
       }}>{value}</RNText>
-      {note ? <RNText style={{ ...type.small, fontSize: 11.5, color: 'rgba(255,255,255,0.64)', marginTop: 1 }}>{note}</RNText> : null}
+      {note ? <RNText style={{ ...type.small, fontSize: 12, color: 'rgba(255,255,255,0.64)', marginTop: 1 }}>{note}</RNText> : null}
     </View>
   );
 }
@@ -1699,6 +1940,18 @@ export function KeyValue({ items, columns }) {
   );
 }
 
+// In a browser a colour change is a short fade rather than a cut. The global
+// stylesheet drops it for anybody who has asked for less motion.
+const EASE_WEB = Platform.OS === 'web'
+  ? { transitionProperty: 'background-color, border-color, box-shadow', transitionDuration: '140ms' }
+  : null;
+
+const DATE_INPUT = {
+  flex: 1, minWidth: 0, width: '100%', boxSizing: 'border-box', height: 44, padding: 0,
+  border: 0, outline: 'none', background: 'transparent',
+  font: 'inherit', fontFamily, fontSize: 16, color: colors.text,
+};
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   screenScroll: { flex: 1 },
@@ -1706,12 +1959,14 @@ const styles = StyleSheet.create({
 
   card: {
     backgroundColor: colors.card, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: colors.border,
+    borderWidth: 1, borderColor: colors.borderSoft,
   },
+  cardFlat: { gap: spacing.sm },
+  cardTint: { padding: spacing.md, borderRadius: radius.control, borderWidth: 1 },
   cardPad: { padding: spacing.lg },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
 
-  btn: { alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, minHeight: 40 },
+  btn: { alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 7, ...EASE_WEB },
   fabWrap: { position: 'absolute', right: spacing.lg, bottom: spacing.lg + 6 },
   fab: {
     backgroundColor: colors.primary, borderRadius: radius.md,
@@ -1725,32 +1980,33 @@ const styles = StyleSheet.create({
 
   inputWrap: {
     flexDirection: 'row', alignItems: 'center', gap: 9,
-    backgroundColor: colors.surfaceAlt, borderWidth: 1.5, borderColor: colors.border,
-    borderRadius: radius.sm, paddingHorizontal: 13, minHeight: 46,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: palette.ink200,
+    borderRadius: radius.control, paddingHorizontal: 12, minHeight: 46, ...EASE_WEB,
+  },
+  inputOn: {
+    borderColor: colors.primary, backgroundColor: colors.card,
+    ...(Platform.OS === 'web' ? { boxShadow: `0 0 0 3px ${colors.primaryLine}` } : null),
   },
   input: {
-    flex: 1, paddingVertical: Platform.OS === 'web' ? 12 : 10,
-    fontSize: 15, fontWeight: '500', color: colors.text, fontFamily,
+    flex: 1, minWidth: 0, paddingVertical: Platform.OS === 'web' ? 11 : 10,
+    // 16 and no smaller: below it an iPhone zooms the page on focus.
+    fontSize: 16, fontWeight: '400', color: colors.text, fontFamily,
     ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
   },
   search: {
     flexDirection: 'row', alignItems: 'center', gap: 9,
-    backgroundColor: colors.surfaceAlt, borderWidth: 1.5, borderColor: colors.border,
-    borderRadius: radius.sm, paddingHorizontal: 15, minHeight: 46,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: palette.ink200,
+    borderRadius: radius.control, paddingHorizontal: 12, minHeight: 46, ...EASE_WEB,
   },
   // ── the dropdown: a closed field, and the panel it opens ──────────────────
   selectTrigger: {
     flexDirection: 'row', alignItems: 'center', gap: 11,
-    minHeight: 52, paddingHorizontal: 14, paddingVertical: 8,
-    borderRadius: radius.sm, backgroundColor: colors.card,
-    borderWidth: 1.5, borderColor: colors.border,
+    minHeight: 46, paddingLeft: 12, paddingRight: 8, paddingVertical: 6,
+    borderRadius: radius.control, backgroundColor: colors.card,
+    borderWidth: 1, borderColor: palette.ink200, ...EASE_WEB,
   },
-  selectTriggerOpen: { borderColor: colors.primary, backgroundColor: colors.surfaceAlt },
+  selectTriggerOpen: { borderColor: colors.primary },
   selectTriggerOff: { backgroundColor: colors.surfaceAlt, opacity: 0.75 },
-  selectIcon: {
-    width: 32, height: 32, borderRadius: 10, backgroundColor: colors.primarySoft,
-    alignItems: 'center', justifyContent: 'center',
-  },
   selectCaret: {
     width: 26, height: 26, borderRadius: 8,
     alignItems: 'center', justifyContent: 'center',
@@ -1758,41 +2014,22 @@ const styles = StyleSheet.create({
   // The strip across the top: a recessed ground carrying folder tabs. The tab
   // in force is raised — white, square-shouldered at the bottom so it joins the
   // card below it — and carries a rule under its label.
-  selectStrip: {
-    flexDirection: 'row', alignItems: 'stretch',
-    backgroundColor: colors.surfaceAlt,
-    borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    borderWidth: 1, borderBottomWidth: 0, borderColor: colors.border,
-    minHeight: 52, paddingTop: 4, paddingHorizontal: 4, overflow: 'hidden',
-  },
-  selectTab: {
-    justifyContent: 'center', alignItems: 'center',
-    paddingHorizontal: 18, paddingTop: 10, minHeight: 48,
-    borderTopLeftRadius: radius.sm, borderTopRightRadius: radius.sm,
-  },
-  selectTabOn: { backgroundColor: colors.card },
-  selectTabRule: { height: 3, borderRadius: 2, alignSelf: 'stretch', marginTop: 7, backgroundColor: 'transparent' },
-  selectTabRuleOn: { backgroundColor: colors.primary },
-  selectStripClose: {
-    width: 44, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch',
-  },
-  // The card of rows, joined to the strip above it.
+  selectTabs: { borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   selectCard: {
     backgroundColor: colors.card,
-    borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderRadius: radius.lg,
     borderWidth: 1, borderColor: colors.border, overflow: 'hidden',
     flexShrink: 1,
   },
   optionRow: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
-    minHeight: 64, paddingVertical: 10, paddingHorizontal: spacing.md,
+    minHeight: 52, paddingVertical: 8, paddingHorizontal: spacing.md,
   },
   // Round, as the reference has them. A circle beside a name reads as a person
   // or a place; a rounded square reads as another button on a screen that
   // already has enough of those.
   optionMark: {
-    width: 42, height: 42, borderRadius: 21, backgroundColor: colors.primarySoft,
+    width: 34, height: 34, borderRadius: 17, backgroundColor: colors.borderSoft,
     alignItems: 'center', justifyContent: 'center',
   },
   optionMarkOn: { backgroundColor: colors.primary },
@@ -1800,7 +2037,7 @@ const styles = StyleSheet.create({
   // unbroken by rules cutting across it.
   optionRule: {
     height: 1, backgroundColor: colors.borderSoft,
-    marginLeft: spacing.md + 42 + 14, marginRight: spacing.md,
+    marginLeft: spacing.md + 34 + 14, marginRight: spacing.md,
   },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 10 },
@@ -1811,74 +2048,87 @@ const styles = StyleSheet.create({
 
   tableHead: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    paddingBottom: 9, borderBottomWidth: 1.5, borderBottomColor: colors.border,
+    paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   tableRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
-  stackCard: {
-    backgroundColor: colors.surfaceAlt, borderRadius: radius.sm,
-    borderWidth: 1, borderColor: colors.borderSoft, padding: spacing.md, gap: 5,
-  },
-  stackLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  stackRow: { paddingVertical: 11, gap: 5, minHeight: 56, justifyContent: 'center' },
+  stackRest: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 3 },
+  stackPair: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
+  stackActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 3 },
 
+  statFlat: { borderWidth: 0, paddingHorizontal: 0, paddingVertical: 4, minHeight: 0, shadowOpacity: 0, elevation: 0 },
   stat: {
     backgroundColor: colors.card, borderRadius: radius.md,
-    borderWidth: 1, borderColor: colors.border, padding: spacing.lg, minHeight: 96,
+    borderWidth: 1, borderColor: colors.borderSoft, paddingVertical: 14, paddingHorizontal: 14,
+    minHeight: 96, ...shadow.rest, flexGrow: 1,
   },
 
   badge: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.xs, alignSelf: 'flex-start',
+    paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.xs, alignSelf: 'flex-start',
   },
 
   segment: {
-    flexDirection: 'row', backgroundColor: colors.surfaceAlt, borderRadius: radius.sm + 2,
-    padding: 4, borderWidth: 1, borderColor: colors.border,
+    flexDirection: 'row', backgroundColor: colors.borderSoft, borderRadius: radius.control,
+    padding: 3,
   },
   segmentThumb: {
-    position: 'absolute', top: 4, bottom: 4, left: 4,
-    borderRadius: radius.control, backgroundColor: colors.card,
+    position: 'absolute', top: 3, bottom: 3, left: 3,
+    borderRadius: radius.xs, backgroundColor: colors.card,
   },
   segmentItem: {
     flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 6, paddingVertical: 9, borderRadius: radius.control, minHeight: 38,
+    gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius.xs, minHeight: 38,
   },
 
   tab: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingVertical: 10, paddingHorizontal: 15, borderRadius: radius.control,
-    backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border, minHeight: 40,
+    paddingVertical: 6, paddingHorizontal: 15, borderRadius: radius.pill,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, minHeight: 34, ...EASE_WEB,
   },
+  railLine: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  railLineBody: { flexDirection: 'row', gap: 2, position: 'relative' },
+  railChipBody: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  railTab: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 11,
+  },
+  railMark: { position: 'absolute', left: 0, bottom: 0, height: 3, borderRadius: 3, backgroundColor: colors.primary },
+  railArrow: {
+    position: 'absolute', top: 0, bottom: 1, width: 40, justifyContent: 'center', alignItems: 'center',
+    backgroundColor: colors.bg,
+  },
+  railArrowBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control },
   tabOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   tabCount: {
-    minWidth: 19, paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6,
-    backgroundColor: colors.primarySoft, alignItems: 'center',
+    minWidth: 19, paddingHorizontal: 5, borderRadius: 9,
+    backgroundColor: colors.borderSoft, alignItems: 'center',
   },
 
   checkRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     paddingVertical: 11, paddingHorizontal: 12, borderRadius: radius.sm,
-    borderWidth: 1.5, borderColor: colors.borderSoft, backgroundColor: colors.card, minHeight: 60,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, minHeight: 56,
   },
   checkRowOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   box: {
-    width: 23, height: 23, borderRadius: 7, borderWidth: 2,
-    borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+    width: 22, height: 22, borderRadius: 6, borderWidth: 1.5,
+    borderColor: colors.faint, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.card, flexShrink: 0,
   },
 
   choiceRow: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     paddingVertical: 14, paddingHorizontal: 15, borderRadius: radius.sm,
-    borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.card,
-    marginBottom: 9, minHeight: 62,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
+    marginBottom: 8, minHeight: 62,
   },
   choiceRowOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   radio: {
-    width: 22, height: 22, borderRadius: 11, borderWidth: 2,
-    borderColor: colors.border, alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    width: 22, height: 22, borderRadius: 11, borderWidth: 1.5,
+    borderColor: colors.faint, alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.primary },
 
@@ -1887,10 +2137,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 9,
     paddingVertical: 9, paddingHorizontal: 11,
     borderRadius: radius.sm, marginBottom: spacing.sm,
-  },
-  noteDot: {
-    width: 19, height: 19, borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
   },
 
   sheet: {
@@ -1912,11 +2158,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1, borderTopColor: colors.borderSoft, backgroundColor: colors.surfaceAlt,
   },
 
-  hero: { borderRadius: radius.lg, padding: spacing.xl, overflow: 'hidden' },
-  heroGlow: {
-    position: 'absolute', right: -70, top: -80, width: 240, height: 240,
-    borderRadius: 120, backgroundColor: 'rgba(255,255,255,0.08)',
-  },
+  hero: { borderRadius: radius.lg, padding: spacing.lg + 4, overflow: 'hidden' },
   heroStat: {
     backgroundColor: 'rgba(255,255,255,0.13)', borderRadius: radius.sm,
     paddingVertical: 10, paddingHorizontal: 13, minWidth: 108,

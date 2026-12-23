@@ -43,7 +43,7 @@ export function useLayout() {
     width, height, isWeb,
     isPhone, isTablet, isDesktop, isCompact,
     nav,
-    sidebarWidth: isDesktop ? (width >= breakpoints.wide ? 268 : 236) : isTablet ? 76 : 0,
+    sidebarWidth: isDesktop ? (width >= breakpoints.wide ? 268 : 236) : isTablet ? 92 : 0,
     // Page gutters grow with the window; a 16px margin on a desktop looks like
     // a phone screenshot that has been stretched.
     gutter: isDesktop ? spacing.xl : isTablet ? spacing.lg + 4 : spacing.lg,

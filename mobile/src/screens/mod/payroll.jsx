@@ -51,6 +51,9 @@ function useMonth() {
 
 // ── The run ─────────────────────────────────────────────────────────────────
 
+const ssnitOf = (r) => Number(r.ssnit_worker ?? r.ssnit_employee ?? r.ssnit) || 0;
+const payeOf = (r) => Number(r.paye_tax ?? r.paye) || 0;
+
 export function PayrollRun() {
   const { token, profile } = useAuth();
   const { month, year, picker } = useMonth();
@@ -150,7 +153,7 @@ export function PayrollRun() {
                      icon="refresh" full={false} onPress={run} />
            ) : null} />
 
-      <Panel padded={false} title={`Payroll Detail — ${MONTHS[month - 1]} ${year}`}
+      <Panel padded={false} title={`Payroll detail, ${MONTHS[month - 1]} ${year}`}
              subtitle="Gross, the deductions taken from it, and what each person actually receives."
              right={<Muted>{`${paid} of ${rows.length} paid`}</Muted>}>
         <View style={{ padding: spacing.lg }}>
@@ -160,19 +163,24 @@ export function PayrollRun() {
             columns={[
               { key: 'name', label: 'Member of staff',
                 render: (r) => r.staff_name || r.name || `${r.surname || ''} ${r.first_name || ''}`.trim() },
-              { key: 'gross_salary', label: 'Gross', align: 'right', width: 120,
+              { key: 'gross_salary', label: 'Gross', align: 'right', width: wide ? 120 : 104,
                 render: (r) => cedis(r.gross_salary ?? r.gross) },
-              { key: 'ssnit', label: 'SSNIT', align: 'right', width: 110,
-                render: (r) => cedis(r.ssnit_worker ?? r.ssnit_employee ?? r.ssnit ?? 0) },
-              { key: 'paye', label: 'PAYE', align: 'right', width: 110,
-                render: (r) => cedis(r.paye_tax ?? r.paye ?? 0) },
-              { key: 'net_salary', label: 'Net', align: 'right', width: 130,
+              // Upright on a tablet there is room for one deductions column, not
+              // two; each has its own schedule a tab away.
+              ...(layout.isTablet ? [
+                { key: 'deductions', label: 'Deductions', align: 'right', width: 104,
+                  render: (r) => cedis(ssnitOf(r) + payeOf(r)) },
+              ] : [
+                { key: 'ssnit', label: 'SSNIT', align: 'right', width: 110, render: (r) => cedis(ssnitOf(r)) },
+                { key: 'paye', label: 'PAYE', align: 'right', width: 110, render: (r) => cedis(payeOf(r)) },
+              ]),
+              { key: 'net_salary', label: 'Net', align: 'right', width: wide ? 130 : 108,
                 render: (r) => (
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>
+                  <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>
                     {cedis(r.net_salary ?? r.net)}
                   </Text>
                 ) },
-              { key: 'status', label: '', align: 'right', width: 140,
+              { key: 'status', label: '', align: 'right', width: wide ? 140 : 112,
                 render: (r) => ((r.payment_status === 'paid' || r.is_paid)
                   ? <Badge tone="success" label="Paid" />
                   : mayPay

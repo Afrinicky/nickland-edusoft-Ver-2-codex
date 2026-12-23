@@ -18,16 +18,16 @@
 // origin (see src/origin.js). It appears when a portal hosts several schools,
 // when someone changes school, and always on the phone app.
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../src/auth';
 import { setConnection, api } from '../src/api';
 import {
   Screen, Card, Title, Heading, Muted, Field, Button, ErrorNote,
-  SuccessNote, WarningNote, SegmentedControl, ListRow, Gradient, IconTile,
+  SuccessNote, WarningNote, SegmentedControl, ChoiceRow, IconTile,
 } from '../src/ui';
-import { Icon } from '../src/icons';
-import { colors, palette, gradients, spacing, radius, shadow, type } from '../src/theme';
+import { colors, spacing, type } from '../src/theme';
+import { useSkin } from '../src/brand';
 import { useLayout } from '../src/responsive';
 import { isWeb } from '../src/storage';
 import { webOrigin, isSecureOrigin } from '../src/origin';
@@ -35,6 +35,8 @@ import { webOrigin, isSecureOrigin } from '../src/origin';
 export default function Connect() {
   const { saveHost, saveCloud, detectedSchools } = useAuth();
   const layout = useLayout();
+  // The same colours the school will be in once they are through the door.
+  useSkin(layout.isDesktop ? 'desk' : 'app');
   const [tab, setTab] = useState(detectedSchools ? 'cloud' : 'school');
 
   // School-address state. In a browser already sitting on a plain-HTTP
@@ -149,11 +151,9 @@ export default function Connect() {
         <Card>
           <Field label="School address" value={url} onChangeText={setUrl}
             placeholder="http://192.168.1.20:4747" keyboardType="url" autoCorrect={false} autoCapitalize="none" />
-          <Muted>
-            On the school Wi-Fi, the address the desktop shows under Settings → Mobile App.
-            Away from school, the school's internet address if it has one. Everything works
-            straight away here — but only while the school's computer is switched on. If it
-            is off, use Online.
+          <Muted style={{ marginBottom: spacing.lg }}>
+            The office computer shows this address under Settings, Mobile App. It works while
+            that computer is switched on. If it is off, use Online.
           </Muted>
           {lanBlocked && (
             <WarningNote message="This page is on a secure (https) address, and browsers block secure pages from reaching a plain http address on the local network. Either open the school's address directly in your browser, or use the school's https address." />
@@ -175,38 +175,26 @@ export default function Connect() {
             <>
               <Field label="Portal address" value={cloudUrl} onChangeText={setCloudUrl}
                 placeholder="https://portal.yourschool.com" keyboardType="url" autoCorrect={false} autoCapitalize="none" />
-              <Muted>
-                Works whether or not the school's computer is on. Parents see fees, results,
-                attendance and receipts; teachers mark registers, enter scores, collect
-                canteen money and set homework, and the work reaches the school when it next
-                syncs.
+              <Muted style={{ marginBottom: spacing.lg }}>
+                Works whether or not the office computer is on. The school gives you this address.
               </Muted>
             </>
           )}
           <ErrorNote message={error} />
           {schools && schools.length > 0 && (
-            <View style={{ marginTop: 12 }}>
+            <View style={{ marginTop: 12, marginBottom: spacing.lg, gap: 8 }}>
               {!detectedSchools && <Heading>Choose your school</Heading>}
               {schools.map(s => {
                 const active = picked?.school_id === s.school_id;
                 return (
-                  <TouchableOpacity key={s.school_id} onPress={() => setPicked(s)} activeOpacity={0.8}
-                    style={{
-                      marginTop: 8, padding: 14, borderRadius: radius.md, borderWidth: 1,
-                      flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-                      borderColor: active ? colors.primary : colors.border,
-                      backgroundColor: active ? colors.primarySoft : colors.card,
-                    }}>
-                    <IconTile name="school" size={34} tone={active ? 'primary' : 'primary'} />
-                    <Text style={{ ...type.body, fontWeight: '700', color: active ? colors.primary : colors.text, flex: 1 }}>{s.name}</Text>
-                    {active ? <Icon name="tick" size={17} color={colors.primary} /> : null}
-                  </TouchableOpacity>
+                  <ChoiceRow key={s.school_id} title={s.name} selected={active}
+                    onSelect={() => setPicked(s)} />
                 );
               })}
             </View>
           )}
           {picked
-            ? <Button title={`Continue as ${picked.name}`} onPress={continueCloud} size="lg" iconRight="chevron" />
+            ? <Button title={'Continue'} onPress={continueCloud} size="lg" iconRight="chevron" />
             : (!detectedSchools && <Button title={busy ? 'Searching…' : 'Find my school'} onPress={findSchools} busy={busy} size="lg" />)}
         </Card>
       )}

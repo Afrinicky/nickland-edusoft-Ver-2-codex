@@ -26,7 +26,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, View, AccessibilityInfo } from 'react-native';
-import { motion } from './theme';
+import { motion, colors } from './theme';
 
 // cubic-bezier(0.16, 1, 0.3, 1) — the curve the desktop CSS uses, so the two
 // surfaces decelerate identically.
@@ -79,8 +79,8 @@ export function useReducedMotion() {
  * `from` is the direction it comes from: 'up' | 'down' | 'left' | 'right' | 'none'.
  */
 export function Appear({
-  children, delay = 0, distance = 10, from = 'up',
-  duration = motion.medium, style, ...rest
+  children, delay = 0, distance = 14, from = 'up',
+  duration = motion.medium, style, fill, ...rest
 }) {
   const reduced = useReducedMotion();
   const t = useRef(new Animated.Value(0)).current;
@@ -117,7 +117,7 @@ export function Appear({
  * Capped at `motion.staggerMax` so the ninth row does not wait half a second
  * to exist — past that everything lands together.
  */
-export function AppearList({ children, delay = 0, step = motion.stagger, from = 'up', distance = 10, style }) {
+export function AppearList({ children, delay = 0, step = motion.stagger, from = 'up', distance = 14, style }) {
   const items = React.Children.toArray(children).filter(Boolean);
   return (
     <View style={style}>
@@ -138,7 +138,8 @@ export function AppearList({ children, delay = 0, step = motion.stagger, from = 
  * a bounce. 0.975 is deliberately almost invisible — you feel it rather than
  * watch it.
  */
-export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...rest }) {
+export function Press({ children, onPress, disabled, scaleTo = 0.97, style, hover, fill, ...rest }) {
+  const [over, setOver] = useState(false);
   const reduced = useReducedMotion();
   const s = useRef(new Animated.Value(1)).current;
 
@@ -148,8 +149,15 @@ export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...
     }).start();
   }, [s]);
 
+  // `hover` tints the whole row under a mouse. `fill` lets the wrapper stretch
+  // to the height of the row it is in, so cards side by side end together.
+  const lit = hover ? {
+    onHoverIn: () => setOver(true), onHoverOut: () => setOver(false),
+  } : null;
+  const inner = [fill && { flexGrow: 1 }, over && { backgroundColor: colors.borderSoft, borderRadius: 6 }];
+
   if (reduced || disabled) {
-    return <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} style={style} {...rest}>{children}</Pressable>;
+    return <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} style={[style, ...inner]} {...lit} {...rest}>{children}</Pressable>;
   }
 
   return (
@@ -158,9 +166,10 @@ export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...
       onPressIn={() => to(scaleTo, 90)}
       onPressOut={() => to(1, 260)}
       style={style}
+      {...lit}
       {...rest}
     >
-      <Animated.View style={{ transform: [{ scale: s }] }}>{children}</Animated.View>
+      <Animated.View style={[{ transform: [{ scale: s }] }, ...inner]}>{children}</Animated.View>
     </Pressable>
   );
 }
@@ -196,7 +205,10 @@ export function useCountUp(value, { duration = motion.slow, enabled = true } = {
       else setShown(target);
     };
     raf.current = requestAnimationFrame(tick);
-    return () => { if (raf.current) cancelAnimationFrame(raf.current); };
+    // A tab in the background is given no frames. The figure must still land:
+    // a balance left at zero is a wrong balance.
+    const land = setTimeout(() => setShown(target), duration + 120);
+    return () => { clearTimeout(land); if (raf.current) cancelAnimationFrame(raf.current); };
   }, [target, duration, reduced, enabled]);
 
   return shown;
@@ -223,11 +235,90 @@ export function useEased(value, { duration = motion.medium, native = false } = {
   return v;
 }
 
+// ── cards arriving one after another ────────────────────────────────────────
+/**
+ * The style a card wears while it arrives. Cards that mount together come in a
+ * beat apart, top to bottom; one that turns up later, on its own, does not
+ * wait for anybody. The card is on the page and pressable the whole time.
+ */
+let beatAt = 0; let beat = 0;
+export function useArrival(enabled = true) {
+  const reduced = useReducedMotion();
+  const still = !enabled || reduced;
+  const t = useRef(new Animated.Value(enabled ? 0 : 1)).current;
+  const [order] = useState(() => {
+    if (!enabled) return 0;
+    const now = Date.now();
+    beat = now - beatAt > 90 ? 0 : beat + 1;
+    beatAt = now;
+    return Math.min(beat, motion.staggerMax);
+  });
+  useEffect(() => {
+    if (still) { t.setValue(1); return undefined; }
+    const anim = Animated.timing(t, {
+      toValue: 1, duration: motion.medium, delay: order * motion.stagger,
+      easing: EASE_OUT, useNativeDriver: Platform.OS !== 'web',
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [t, still, order]);
+  return still ? null : {
+    opacity: t,
+    transform: [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
+  };
+}
+
+/**
+ * Something that swells and settles when it becomes true: the tick in a box,
+ * the icon of the tab you have just opened. One small overshoot-free push, not
+ * a bounce.
+ */
+export function Pop({ on, children, from = 0.6, style }) {
+  const reduced = useReducedMotion();
+  const s = useRef(new Animated.Value(1)).current;
+  const was = useRef(on);
+  useEffect(() => {
+    if (on && !was.current && !reduced) {
+      s.setValue(from);
+      Animated.timing(s, {
+        toValue: 1, duration: motion.medium, easing: EASE_OUT, useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    }
+    was.current = on;
+  }, [on, s, from, reduced]);
+  return <Animated.View style={[{ transform: [{ scale: s }] }, style]}>{children}</Animated.View>;
+}
+
+/**
+ * The body under a strip of tabs. Going to a tab on the right brings its body
+ * in from the right, and back again from the left, so the strip and the page
+ * agree about where things are.
+ */
+export function TabSlide({ index = 0, children, style }) {
+  const reduced = useReducedMotion();
+  const t = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+  const last = useRef(index);
+  useEffect(() => {
+    if (last.current === index) return undefined;
+    const dir = index > last.current ? 1 : -1;
+    last.current = index;
+    if (reduced) return undefined;
+    t.setValue(28 * dir); fade.setValue(0);
+    const go = (v, toValue) => Animated.timing(v, {
+      toValue, duration: motion.medium, easing: EASE_OUT, useNativeDriver: Platform.OS !== 'web',
+    });
+    const anim = Animated.parallel([go(t, 0), go(fade, 1)]);
+    anim.start();
+    return () => { anim.stop(); t.setValue(0); fade.setValue(1); };
+  }, [index, reduced, t, fade]);
+  return <Animated.View style={[{ opacity: fade, transform: [{ translateX: t }] }, style]}>{children}</Animated.View>;
+}
+
 // ── the screen itself ───────────────────────────────────────────────────────
 /**
  * Wraps a whole screen's body so navigating between tabs is a settle rather
- * than a cut. Deliberately small: 6px and 260ms. Anything more and moving
- * around the app feels like waiting for it.
+ * than a cut: 14px and a third of a second, with the screen usable throughout.
  */
 export function ScreenTransition({ children, id, style }) {
   const reduced = useReducedMotion();
@@ -250,7 +341,7 @@ export function ScreenTransition({ children, id, style }) {
     <Animated.View
       style={[
         { flex: 1, opacity: t,
-          transform: reduced ? undefined : [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] },
+          transform: reduced ? undefined : [{ translateY: t.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
         style,
       ]}
     >
@@ -259,4 +350,4 @@ export function ScreenTransition({ children, id, style }) {
   );
 }
 
-export default { Appear, AppearList, Press, ScreenTransition, useReducedMotion, useCountUp, useEased, EASE_OUT };
+export default { Appear, AppearList, Press, Pop, TabSlide, useArrival, ScreenTransition, useReducedMotion, useCountUp, useEased, EASE_OUT };

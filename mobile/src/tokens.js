@@ -44,11 +44,13 @@ export const palette = {
   surfaceAlt:'#FAF9FE',
   canvas:    '#F5F4FB',
 
-  // Judgement. Each of these means something; none is decorative.
-  green700: '#0B6B3C', green600: '#12864A', green500: '#1CA85E', green100: '#DCF5E7',
-  amber700: '#8A4B04', amber600: '#B26205', amber500: '#E08A0B', amber100: '#FDF0D8',
-  red700:   '#9F262B', red600:   '#C7343A', red500:   '#E14B51', red100:   '#FDE4E5',
-  teal700:  '#0A6E6E', teal600:  '#0E8E8E', teal500:  '#14A8A8', teal100:  '#D6F2F2',
+  // Judgement. Each of these means something; none is decorative. The 600s are
+  // text as well as fills, so each clears 4.5:1 on white, on the canvas AND on
+  // a hovered row — they used to clear it on white alone.
+  green700: '#0B6B3C', green600: '#0F7A43', green500: '#1CA85E', green100: '#DCF5E7',
+  amber700: '#8A4B04', amber600: '#9E5604', amber500: '#E08A0B', amber100: '#FDF0D8',
+  red700:   '#9F262B', red600:   '#BE2F35', red500:   '#E14B51', red100:   '#FDE4E5',
+  teal700:  '#0A6E6E', teal600:  '#0B7878', teal500:  '#14A8A8', teal100:  '#D6F2F2',
   pink600:  '#C43B7A', pink500:  '#E1568F', pink100:  '#FCE3EE',
   gold700:  '#7A5810', gold600:  '#A0761A', gold500:  '#C99A25', gold400:  '#E3B845', gold100:  '#FBF0D5',
 };
@@ -58,12 +60,13 @@ export const TOKEN_DEFAULTS = {
   primaryDark: palette.violet700,
   primarySoft: palette.violet50,
   primaryLine: palette.violet200,
+  hero:        palette.violet700,   // the coloured head of Home and sign-in on a phone
   accent:      palette.gold500,
   accentSoft:  palette.gold100,
 
   bg:         palette.canvas,
   card:       palette.surface,
-  surfaceAlt: palette.surfaceAlt,
+  surfaceAlt:'#FAF9FE',
 
   text:     palette.ink900,
   textSoft: palette.ink700,

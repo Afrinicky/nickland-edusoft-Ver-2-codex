@@ -134,8 +134,10 @@ ck('the desktop shell still owns the scrolling and the gutter',
 // A stat card is laid out by the row, and the row lays out the CELL.
 ck('a stat card sizes the cell the row lays out, not the card inside it',
   /statCell:\s*\{[^}]*flexGrow: 1/.test(deskShell) && !/padding: spacing\.lg, minWidth: 210/.test(deskShell));
-ck('...and on a phone it fills the row instead of leaving a third of it empty',
-  /statCellPhone:\s*\{[^}]*flexBasis: '100%'/.test(deskShell));
+// Two to a row on a phone, and a lone one grows to fill its row.
+ck('...and on a phone two share a row, and one left over fills it',
+  /statCellPhone:\s*\{[^}]*flexBasis: '44%'/.test(deskShell)
+  && /statCell:\s*\{[^}]*flexGrow: 1/.test(deskShell));
 
 // Nothing a phone lays out may refuse to shrink below the width of a phone.
 // 320px less two 16px gutters is 288px of content, and a `min-width` over that

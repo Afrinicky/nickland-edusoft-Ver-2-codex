@@ -204,8 +204,8 @@ export default function StudentsAdmissions() {
         <Row cols={cols}>
           <Cell><Select label="Sex" value={data.gender} onChange={set('gender')}
                         options={[{ label: 'Male', value: 'Male' }, { label: 'Female', value: 'Female' }]} /></Cell>
-          <Cell><Field label="Date of birth" value={data.date_of_birth} onChangeText={set('date_of_birth')}
-                       hint={age == null ? 'YYYY-MM-DD' : `${age} years old today`}
+          <Cell><Field label="Date of birth" date value={data.date_of_birth} onChangeText={set('date_of_birth')}
+                       hint={age == null ? undefined : `${age} years old today`}
                        error={problems.date_of_birth} /></Cell>
           <Cell><Field label="Denomination" value={data.denomination} onChangeText={set('denomination')}
                        hint="e.g. Catholic" /></Cell>
@@ -344,8 +344,7 @@ export default function StudentsAdmissions() {
 function Group({ children }) {
   return (
     <Text style={{
-      ...type.small, color: colors.muted, fontWeight: '700',
-      textTransform: 'uppercase', letterSpacing: 0.5,
+      ...type.heading, color: colors.text,
       marginTop: spacing.lg, marginBottom: spacing.sm,
     }}>{children}</Text>
   );

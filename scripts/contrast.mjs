@@ -23,11 +23,11 @@ const ratio = (a,b) => { const [x,y] = [lum(a), lum(b)].sort((p,q)=>q-p); return
 const T = {
   violet600:'#5B3FE0', violet700:'#4A2FC7',
   ink900:'#14142B', ink700:'#3A3A55', ink500:'#61617E', ink400:'#8A8AA3',
-  surface:'#FFFFFF', surfaceAlt:'#FAF9FE', canvas:'#F5F4FB', violet50:'#F4F2FE',
-  green700:'#0B6B3C', green600:'#12864A', green100:'#DCF5E7',
-  amber700:'#8A4B04', amber600:'#B26205', amber100:'#FDF0D8',
-  red700:'#9F262B', red600:'#C7343A', red100:'#FDE4E5',
-  teal700:'#0A6E6E', teal100:'#D6F2F2', gold700:'#7A5810', gold100:'#FBF0D5',
+  surface:'#FFFFFF', surfaceAlt:'#FAF9FE', canvas:'#F5F4FB', violet50:'#F4F2FE', lineSoft:'#F0EEF8',
+  green700:'#0B6B3C', green600:'#0F7A43', green100:'#DCF5E7',
+  amber700:'#8A4B04', amber600:'#9E5604', amber100:'#FDF0D8',
+  red700:'#9F262B', red600:'#BE2F35', red100:'#FDE4E5',
+  teal700:'#0A6E6E', teal600:'#0B7878', teal100:'#D6F2F2', gold700:'#7A5810', gold100:'#FBF0D5',
   chrome:'#15132B', chrome2:'#221D45', violet300:'#B8A6F7',
 };
 
@@ -51,6 +51,13 @@ const cases = [
   ['success figure on surface', T.green600, T.surface,  4.5],
   ['danger figure on surface',  T.red600,   T.surface,  4.5],
   ['warning figure on surface', T.amber600, T.surface,  4.5],
+  ['computed figure on surface', T.teal600, T.surface,  4.5],
+  // A figure sits on the page and in a hovered row as well as on a card.
+  ['success figure on canvas',  T.green600, T.canvas,   4.5],
+  ['warning figure on canvas',  T.amber600, T.canvas,   4.5],
+  ['danger figure on canvas',   T.red600,   T.canvas,   4.5],
+  ['computed figure on canvas', T.teal600,  T.canvas,   4.5],
+  ['muted on a soft fill',      T.ink500,   T.lineSoft, 4.5],
   // The app's chrome is light: one white surface for the top bar, the drawer
   // and the sidebar, with the item you are on marked by a violet pill.
   ['nav label on white',        T.ink700,   T.surface,  4.5],

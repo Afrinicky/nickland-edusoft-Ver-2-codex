@@ -788,6 +788,67 @@ console.log('\n── an existing school\'s staff accounts reach the cloud ─�
     sky.prepare('SELECT username FROM users').all().map(r => r.username).join(', '));
 }
 
+// ── accounts made on the desktop before it was ever connected ──────────────
+console.log('\n── a login created on the desktop signs in online ──');
+for (const withPupils of [true, false]) {
+  const adoptLib = require(path.join(ROOT, 'electron/db/adopt.js'));
+  const { __materialiseAdministratorForTest } = require(path.join(ROOT, 'electron/licence/refresh.js'));
+  const pc = makeDb('desktop');
+  const sky = makeDb('cloud');
+  const device = syncContext.deviceId(pc);
+  const say = withPupils ? '' : ' (a school with no pupils entered yet)';
+
+  syncContext.stamp(sky, { userId: null, source: 'ipc' });
+  sky.prepare(`INSERT INTO users (username, password_hash, full_name, designation_id, is_active)
+               VALUES ('head', 'x', 'The Head', 2, 1)`).run();
+  const cloudAdmin = sky.prepare("SELECT record_uid FROM users WHERE username = 'head'").get();
+
+  // The desktop has its own `admin`, unknown to the cloud, who adds a teacher.
+  // Unlike the adoption case above, the journal is running and records both.
+  syncContext.stamp(pc, { userId: null, source: 'ipc' });
+  const addUser = (name, desig, hash) => pc.prepare(`INSERT INTO users
+    (username, password_hash, full_name, designation_id, is_active) VALUES (?, ?, ?, ?, 1)`).run(name, hash, name, desig);
+  addUser('admin', 2, 'h-admin');
+  const local = pc.prepare("SELECT id FROM users WHERE username = 'admin'").get();
+  syncContext.stamp(pc, { userId: local.id, source: 'ipc' });
+  addUser('early', 4, 'h-early');
+  if (withPupils) {
+    pc.prepare(`INSERT INTO students (surname, first_name, index_number, status)
+                VALUES ('Mensah', 'Ama', 'ADM-V1', 'Active')`).run();
+  }
+
+  pc.prepare("DELETE FROM settings WHERE key = 'cloud_last_journal_at'").run();
+  __materialiseAdministratorForTest(pc, {
+    user: { username: 'head', full_name: 'The Head', record_uid: cloudAdmin.record_uid },
+    designation: 'Super Admin', must_change_password: false,
+  }, 'a-long-enough-password');
+
+  const send = async () => {
+    if (adoptLib.needed(pc)) adoptLib.adopt(pc);
+    for (let i = 0; i < 20 && journal.pendingCount(pc) > 0; i++) {
+      const up = await engine.upload(pc,
+        async (entries) => engine.accept(sky, entries, { side: 'cloud', device }), { batch: 500 });
+      if (!up.ok || !up.pushed) break;
+    }
+    pc.prepare(`INSERT INTO settings (key, value, category) VALUES ('cloud_last_journal_at', '2026-01-01', 'cloud')
+                ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run();
+  };
+  const hashOnline = (name) => (sky.prepare('SELECT password_hash FROM users WHERE username = ?').get(name) || {}).password_hash;
+
+  await send();
+  ck(`an account made before connecting is online, with its password${say}`, hashOnline('early') === 'h-early');
+  ck(`...and so is the desktop administrator who made it${say}`, hashOnline('admin') === 'h-admin');
+
+  syncContext.stamp(pc, { userId: local.id, source: 'ipc' });
+  addUser('late', 4, 'h-late');
+  const mine = pc.prepare("SELECT user_id FROM sync_journal WHERE table_name = 'users' ORDER BY seq DESC LIMIT 1").get();
+  await send();
+  ck(`...and an account they add after connecting${say}`, hashOnline('late') === 'h-late');
+  ck(`...which stays in their own name${say}`,
+    mine.user_id === local.id
+    && pc.prepare("SELECT user_id FROM sync_journal WHERE table_name = 'users' ORDER BY seq DESC LIMIT 1").get().user_id === local.id);
+}
+
 // ── a receipt number is not an integer ─────────────────────────────────────
 console.log('\n── the floor, when receipts look like FE/26/01400 ──');
 {

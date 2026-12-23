@@ -167,7 +167,7 @@ export function Cashbook() {
                   : <Muted>—</Muted>) },
               { key: 'balance', label: 'Balance', align: 'right', width: 140,
                 render: (r) => (
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>{cedis(r.balance)}</Text>
+                  <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>{cedis(r.balance)}</Text>
                 ) },
             ]}
             rows={rows} />
