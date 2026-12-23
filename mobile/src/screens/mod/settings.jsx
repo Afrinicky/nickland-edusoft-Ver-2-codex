@@ -25,12 +25,13 @@ import { isSuperAdmin } from '../../modules';
 import { OfficeScreen, shortDate, useOffice } from '../../office';
 import {
   Select, DataTable, Muted, Badge, EmptyState, ErrorNote, SuccessNote, Button,
-  Field, TextArea, Sheet, SearchField, Divider, CheckRow, Loading, InfoNote,
-  SegmentedControl, Crest,
+  Field, TextArea, Sheet, SearchField, Divider, Loading, InfoNote,
+  SegmentedControl, Crest, ChoiceRow,
 } from '../../ui';
 import { Panel, Bar, StatRow, Stat } from '../../desk';
 import { deriveTokens, isHex, readableOn, SKINS } from '../../skin';
 import { colors, spacing, type, radius } from '../../theme';
+import { useLayout } from '../../responsive';
 
 // ── a small shared editor for a group of settings keys ──────────────────────
 //
@@ -111,7 +112,7 @@ export function SchoolIdentity() {
     <SettingsForm
       title="School identity"
       subtitle="What is printed on a receipt, a report card and the top of every screen."
-      note="The crest is uploaded on the school's own system, where the image file is."
+      note="The school's crest is under Appearance."
       fields={[
         { key: 'school_name', label: 'Name' },
         { key: 'school_abbreviation', label: 'Short name', hint: 'For receipts and admission numbers' },
@@ -316,8 +317,7 @@ function Preview({ tokens }) {
     <View style={styles.preview}>
       <View style={[styles.previewSide, { backgroundColor: tokens.primary }]}>
         <View style={[styles.previewCrest, { backgroundColor: 'rgba(255,255,255,0.16)' }]} />
-        <View style={[styles.previewItem, { backgroundColor: 'rgba(255,255,255,0.16)',
-                                            borderLeftColor: tokens.accent, borderLeftWidth: 3 }]} />
+        <View style={[styles.previewItem, { backgroundColor: 'rgba(255,255,255,0.28)' }]} />
         <View style={styles.previewItemOff} />
         <View style={styles.previewItemOff} />
       </View>
@@ -716,6 +716,7 @@ export function AccessControl() {
   const state = useOffice((t) => api.systemAccess(t));
   const may = isSuperAdmin(profile) || can(profile, 'settings', 'edit');
 
+  const narrow = useLayout().isPhone;
   const d = state.data;
   const designations = d?.designations || [];
   const modules = d?.modules || [];
@@ -749,24 +750,24 @@ export function AccessControl() {
       {saved ? <SuccessNote message="Saved. Everybody holding this role sees the change on their next request." /> : null}
 
       <View style={{ flexDirection: 'row', gap: spacing.lg, flexWrap: 'wrap' }}>
-        <View style={{ minWidth: 240, flexGrow: 1, flexBasis: 260 }}>
+        <View style={{ minWidth: 0, flexGrow: 1, flexBasis: 260 }}>
           <Panel padded={false} title="Roles">
             <View style={{ padding: spacing.md }}>
               {designations.map(role => (
-                <CheckRow key={role.id}
-                          checked={chosen && chosen.id === role.id}
-                          onToggle={() => pick(role)}
+                <ChoiceRow key={role.id}
+                          selected={!!chosen && chosen.id === role.id}
+                          onSelect={() => pick(role)}
                           title={role.name}
                           subtitle={role.locked
-                            ? 'Held back nowhere — cannot be reduced'
-                            : `${role.granted ?? 0} of ${modules.length} modules`}
+                            ? 'Opens everything'
+                            : `${opens(role, modules)} of ${modules.length} modules`}
                           right={role.locked ? <Badge tone="primary" label="Full" /> : null} />
               ))}
             </View>
           </Panel>
         </View>
 
-        <View style={{ minWidth: 320, flexGrow: 2, flexBasis: 460 }}>
+        <View style={{ minWidth: 0, flexGrow: 2, flexBasis: narrow ? '100%' : 460 }}>
           {!chosen ? (
             <EmptyState icon="lock" title="Pick a role" message="Choose one on the left." />
           ) : (
@@ -780,14 +781,14 @@ export function AccessControl() {
                    ) : null}>
               {modules.map(m => (
                 <View key={m.key} style={styles.accessRow}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>
+                  <View style={{ flexGrow: 1, flexBasis: narrow ? '100%' : 200, minWidth: 0 }}>
+                    <Text style={{ ...type.body, fontWeight: '600', color: colors.text }}>
                       {m.label}
                     </Text>
                     <Muted numberOfLines={2}>{m.description}</Muted>
                   </View>
-                  <View style={{ width: 190 }}>
-                    <Select label="" value={chosen.locked ? 'full' : (levels[m.key] || 'no')}
+                  <View style={{ width: narrow ? '100%' : 230 }}>
+                    <Select label="" title={m.label} accessibilityLabel={`${m.label} access`} value={chosen.locked ? 'full' : (levels[m.key] || 'no')}
                             onChange={may && !chosen.locked
                               ? (v) => setLevels(l => ({ ...l, [m.key]: v })) : undefined}
                             disabled={chosen.locked || !may}
@@ -851,6 +852,13 @@ export function AuditTrail() {
       </Panel>
     </OfficeScreen>
   );
+}
+
+/** How many modules a role can open. The desktop counts them for us; online the
+ *  answer carries only the levels, and every role read "0 of 10". */
+function opens(role, modules) {
+  if (role.granted != null) return role.granted;
+  return modules.filter(m => (role.levels?.[m.key] || 'no') !== 'no').length;
 }
 
 const styles = {

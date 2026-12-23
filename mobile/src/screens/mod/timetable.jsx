@@ -434,7 +434,7 @@ const styles = {
     borderBottomWidth: 1, borderBottomColor: colors.border,
     borderRightWidth: 1, borderRightColor: colors.borderSoft,
   },
-  headText: { ...type.micro, color: colors.muted, fontSize: 10.5 },
+  headText: { ...type.micro, color: colors.muted, fontSize: 12 },
   timeCol: { width: 130 },
   dayCol: { flex: 1, minWidth: 112 },
   cell: {
@@ -444,17 +444,17 @@ const styles = {
   },
   cellEditable: { cursor: 'pointer' },
   cellFilled: { backgroundColor: colors.primarySoft },
-  periodLabel: { ...type.small, fontWeight: '700', color: colors.text, fontSize: 12.5 },
-  periodTime: { ...type.small, color: colors.muted, fontSize: 11 },
-  subject: { ...type.small, fontWeight: '700', color: colors.primary, fontSize: 12.5 },
-  teacher: { ...type.small, color: colors.muted, fontSize: 11, marginTop: 1 },
+  periodLabel: { ...type.small, fontWeight: '700', color: colors.text, fontSize: 13 },
+  periodTime: { ...type.small, color: colors.muted, fontSize: 12 },
+  subject: { ...type.small, fontWeight: '700', color: colors.primary, fontSize: 13 },
+  teacher: { ...type.small, color: colors.muted, fontSize: 12, marginTop: 1 },
   free: { ...type.small, color: colors.faint, textAlign: 'center' },
 
   breakRow: {
     paddingVertical: 7, paddingHorizontal: 12, backgroundColor: colors.surfaceAlt,
     borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
-  breakText: { ...type.micro, color: colors.muted, fontSize: 10.5 },
+  breakText: { ...type.micro, color: colors.muted, fontSize: 12 },
 
   stackRow: {
     flexDirection: 'row', gap: spacing.md, paddingVertical: 9,
@@ -470,5 +470,5 @@ const styles = {
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card,
   },
   breakToggleOn: { backgroundColor: colors.muted, borderColor: colors.muted },
-  breakToggleText: { ...type.small, fontWeight: '700', color: colors.muted, fontSize: 12.5 },
+  breakToggleText: { ...type.small, fontWeight: '700', color: colors.muted, fontSize: 13 },
 };

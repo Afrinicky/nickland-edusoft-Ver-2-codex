@@ -79,7 +79,7 @@ export default function Students() {
       <ErrorNote message={error} />
       {admitted ? (
         <Card tone="success">
-          <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>Admitted</Text>
+          <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>Admitted</Text>
           <Muted>{`Admission number ${admitted}. Write it on the record.`}</Muted>
           <Button label="Done" tone="ghost" size="sm" onPress={() => setAdmitted(null)} />
         </Card>

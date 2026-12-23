@@ -11,7 +11,7 @@ import { useRouter } from 'expo-router';
 import { api } from '../../api';
 import { AsOf, OfficeScreen, cedis, shortDate, useOffice } from '../../office';
 import {
-  Card, Section, Grid, StatCard, ListRow, Muted, EmptyState, ProgressBar, Badge, Button,
+  Card, Section, Grid, StatCard, ListRow, Muted, EmptyState, PageTitle, ProgressBar, Badge, Button,
 } from '../../ui';
 import {
   MetricCard, MetricRow, SectionCard, DashRow, ActionCard, CardGrid, BarList, PaymentRow,
@@ -50,10 +50,9 @@ export default function FinanceOverview() {
     <OfficeScreen state={state} skeleton={4}>
       {d ? (
         <>
-          <Card tone="primary">
-            <Muted>{d.term ? d.term.label : 'No term is running'}</Muted>
+          <PageTitle sub={d.term ? d.term.label : 'No term is running'}>
             {d.stale ? <AsOf at={d.updated_at} /> : null}
-          </Card>
+          </PageTitle>
 
           {fees ? (
             <>
@@ -70,7 +69,6 @@ export default function FinanceOverview() {
               <Card>
                 <Muted>Collection rate</Muted>
                 <ProgressBar value={fees.collection_rate} max={100}
-                  tone={fees.collection_rate >= 75 ? 'success' : fees.collection_rate >= 40 ? 'warning' : 'danger'}
                   label={`${fees.collection_rate}% of what has been billed`} />
               </Card>
 
@@ -98,7 +96,7 @@ export default function FinanceOverview() {
                   {d.expense_categories.slice(0, 6).map((c, i) => (
                     <ListRow key={c.category} title={String(c.category).replace(/_/g, ' ')}
                       subtitle={`${c.n} entr${c.n === 1 ? 'y' : 'ies'}`}
-                      right={<Text style={{ ...type.small, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
+                      right={<Text style={{ ...type.small, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
                         {cedis(c.total)}</Text>}
                       last={i === Math.min(5, d.expense_categories.length - 1)} />
                   ))}
@@ -126,7 +124,7 @@ export default function FinanceOverview() {
                 {d.top_debtors.slice(0, 8).map((r, i) => (
                   <ListRow key={r.student_id || i}
                     title={r.student_name} subtitle={r.class_name || r.index_number}
-                    right={<Text style={{ ...type.small, fontWeight: '800', color: colors.danger, fontVariant: ['tabular-nums'] }}>
+                    right={<Text style={{ ...type.small, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] }}>
                       {cedis(r.balance)}</Text>}
                     onPress={() => router.push(`/app/fees/${r.student_id}`)}
                     last={i === Math.min(7, d.top_debtors.length - 1)} />
@@ -142,7 +140,7 @@ export default function FinanceOverview() {
                   <ListRow key={r.receipt_number || i}
                     title={r.student_name}
                     subtitle={`${r.receipt_number} · ${shortDate(r.payment_date)} · ${r.payment_method}`}
-                    right={<Text style={{ ...type.small, fontWeight: '800', color: colors.success, fontVariant: ['tabular-nums'] }}>
+                    right={<Text style={{ ...type.small, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] }}>
                       {cedis(r.amount)}</Text>}
                     last={i === Math.min(7, d.recent.length - 1)} />
                 ))}
@@ -236,7 +234,7 @@ function FinanceFull({ d, overview, router }) {
           {income.length === 0
             ? <EmptyLine>No income recorded</EmptyLine>
             : <>
-              <BarList color="#15803D" valueWidth={104} format={ghs}
+              <BarList color={colors.primary} valueWidth={104} format={ghs}
                        items={income.map(c => ({ label: labelize(c.category), value: c.total }))} />
               <Text style={styles.barTotal}>{`Total: ${ghs(m.income_total)}`}</Text>
             </>}
@@ -247,7 +245,7 @@ function FinanceFull({ d, overview, router }) {
           {expense.length === 0
             ? <EmptyLine>No expenses recorded</EmptyLine>
             : <>
-              <BarList color="#B91C1C" valueWidth={104} format={ghs}
+              <BarList color={colors.accent} valueWidth={104} format={ghs}
                        items={expense.map(c => ({ label: labelize(c.category), value: c.total }))} />
               <Text style={styles.barTotal}>{`Total: ${ghs(m.expense_total)}`}</Text>
             </>}
@@ -288,6 +286,6 @@ function FinanceFull({ d, overview, router }) {
 
 const styles = {
   barTotal: {
-    ...type.small, fontSize: 11, color: colors.muted, textAlign: 'right', marginTop: 8,
+    ...type.small, fontSize: 12, color: colors.muted, textAlign: 'right', marginTop: 8,
   },
 };

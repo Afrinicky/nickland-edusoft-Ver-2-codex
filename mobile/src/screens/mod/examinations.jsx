@@ -232,7 +232,7 @@ function PaperDetail({ paper, onEdit, onDelete, busy }) {
             {full.questions.map((q, i) => (
               <View key={q.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.borderSoft }}>
                 <Text style={{ ...type.small, color: colors.text }}>
-                  <Text style={{ fontWeight: '800' }}>{i + 1}. </Text>{q.question_text}
+                  <Text style={{ fontWeight: '700' }}>{i + 1}. </Text>{q.question_text}
                 </Text>
                 <Muted>{`${q.marks || 1} mark${(q.marks || 1) === 1 ? '' : 's'} · ${q.question_type.replace('_', ' ')}`}</Muted>
               </View>

@@ -156,7 +156,7 @@ export default function StudentsSheet() {
 
   if (!layout.canTable) {
     return <EmptyState icon="alert" title="The sheet needs a wider screen"
-                       message="Typing across thirty-nine columns on a handset is not a sheet. Open a pupil from All Students to correct one record, or use this on a tablet or a PC." />;
+                       message="The sheet has thirty-nine columns. Open a pupil from All Students to correct one record, or use this on a tablet or a PC." />;
   }
 
   return (
@@ -179,7 +179,7 @@ export default function StudentsSheet() {
           </View>
         </>}
         right={<>
-          <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>
+          <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>
             {`Number of records = ${rows.length}`}
           </Text>
           {saving ? <Badge tone="warning" label="Saving…" /> : null}
@@ -196,7 +196,7 @@ export default function StudentsSheet() {
               {COLUMNS.map(c => (
                 <View key={c.field} style={[styles.cell, { width: c.width }]}>
                   <Text numberOfLines={1} style={styles.headText}>
-                    {c.label}{c.readonly ? ' 🔒' : ''}
+                    {c.label}{c.readonly ? ' (fixed)' : ''}
                   </Text>
                 </View>
               ))}
@@ -299,13 +299,12 @@ const styles = {
     backgroundColor: colors.surfaceAlt,
   },
   headText: {
-    ...type.small, fontSize: 11, fontWeight: '800', color: colors.textSoft,
-    textTransform: 'uppercase', letterSpacing: 0.2,
+    ...type.small, fontSize: 12, fontWeight: '700', color: colors.textSoft,
   },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   rowAlt: { backgroundColor: 'rgba(0,0,0,0.015)' },
   cell: { paddingHorizontal: 4, paddingVertical: 3, justifyContent: 'center' },
-  rowNum: { ...type.small, fontSize: 11, color: colors.faint, textAlign: 'center' },
+  rowNum: { ...type.small, fontSize: 12, color: colors.faint, textAlign: 'center' },
   readonly: { ...type.small, fontSize: 12, color: colors.muted, paddingHorizontal: 4 },
   input: {
     ...type.small, fontSize: 12, color: colors.text,

@@ -170,17 +170,14 @@ export function AssessmentCompilation() {
 
   const d = state.data;
   const rows = d?.students || d?.results || [];
-  const subjects = useMemo(() => {
-    const seen = new Map();
-    for (const r of rows) for (const s of (r.subjects || [])) {
-      if (!seen.has(s.subject_id ?? s.subject)) seen.set(s.subject_id ?? s.subject, s.subject || s.subject_name);
-    }
-    return [...seen.entries()].map(([id, name]) => ({ id, name }));
-  }, [rows]);
+  // Only the subjects somebody has marked: a column of thirty dashes for a
+  // subject the class does not sit is not thirty missing marks.
+  const subjects = useMemo(
+    () => (d?.subjects || []).filter(s => rows.some(r => r.scores?.[s.id]?.total_score != null)),
+    [d, rows]);
 
   const missing = useMemo(() => rows.reduce((n, r) =>
-    n + subjects.filter(s => !(r.subjects || []).some(x => (x.subject_id ?? x.subject) === s.id
-      && x.total_score != null)).length, 0), [rows, subjects]);
+    n + subjects.filter(s => r.scores?.[s.id]?.total_score == null).length, 0), [rows, subjects]);
 
   return (
     <OfficeScreen state={state} skeleton={5}>
@@ -196,12 +193,12 @@ export function AssessmentCompilation() {
       {!classId ? (
         <EmptyState icon="layers" title="Pick a class"
                     message="The compilation puts a whole class against every subject on one sheet, and shows what is still missing." />
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 || !subjects.length ? (
         <EmptyState icon="note" title="Nothing to compile yet"
                     message="No marks have been entered for this class this term." />
       ) : !layout.canTable ? (
-        <EmptyState icon="alert" title="The compilation needs a wider screen"
-                    message="Thirteen subjects across four hundred pixels is not a sheet. Open it on a tablet or a PC." />
+        <EmptyState icon="alert" title="This sheet needs a wider screen"
+                    message="It sets every pupil against every subject. Open it on a tablet or a computer, or use Class Insight here." />
       ) : (
         <Panel padded={false} title={`${rows.length} pupils · ${subjects.length} subjects`}
                subtitle="A blank cell is a mark nobody has entered.">
@@ -210,11 +207,11 @@ export function AssessmentCompilation() {
               <View style={compStyles.head}>
                 <View style={[compStyles.cell, { width: 190 }]}><Text style={compStyles.headText}>Pupil</Text></View>
                 {subjects.map(s => (
-                  <View key={s.id} style={[compStyles.cell, { width: 92 }]}>
-                    <Text numberOfLines={2} style={compStyles.headText}>{s.name}</Text>
+                  <View key={s.id} style={[compStyles.cell, { width: 104 }]}>
+                    <Text numberOfLines={2} style={[compStyles.headText, { textAlign: 'right' }]}>{s.name}</Text>
                   </View>
                 ))}
-                <View style={[compStyles.cell, { width: 82 }]}><Text style={compStyles.headText}>Average</Text></View>
+                <View style={[compStyles.cell, { width: 88 }]}><Text style={[compStyles.headText, { textAlign: 'right' }]}>Average</Text></View>
               </View>
               {rows.map((r, i) => (
                 <View key={r.student_id ?? r.id ?? i} style={[compStyles.row, i % 2 ? compStyles.rowAlt : null]}>
@@ -222,17 +219,16 @@ export function AssessmentCompilation() {
                     <Text numberOfLines={1} style={compStyles.name}>{r.name || r.student_name}</Text>
                   </View>
                   {subjects.map(s => {
-                    const hit = (r.subjects || []).find(x => (x.subject_id ?? x.subject) === s.id);
-                    const v = hit ? (hit.total_score ?? hit.total) : null;
+                    const v = r.scores?.[s.id]?.total_score ?? null;
                     return (
-                      <View key={s.id} style={[compStyles.cell, { width: 92 }]}>
+                      <View key={s.id} style={[compStyles.cell, { width: 104 }]}>
                         <Text style={[compStyles.mark, v == null && compStyles.missing]}>
                           {v == null ? '—' : Math.round(Number(v))}
                         </Text>
                       </View>
                     );
                   })}
-                  <View style={[compStyles.cell, { width: 82 }]}>
+                  <View style={[compStyles.cell, { width: 88 }]}>
                     <Text style={compStyles.avg}>
                       {r.average == null ? '—' : `${Math.round(r.average)}%`}
                     </Text>
@@ -250,14 +246,14 @@ export function AssessmentCompilation() {
 const compStyles = {
   head: { flexDirection: 'row', backgroundColor: colors.surfaceAlt,
           borderBottomWidth: 1, borderBottomColor: colors.border },
-  headText: { ...type.micro, color: colors.muted, fontSize: 10 },
+  headText: { ...type.micro, color: colors.muted, fontSize: 12 },
   row: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.borderSoft },
   rowAlt: { backgroundColor: colors.surfaceAlt },
   cell: { paddingHorizontal: 9, paddingVertical: 9, justifyContent: 'center' },
-  name: { ...type.small, fontWeight: '700', color: colors.text, fontSize: 12.5 },
-  mark: { ...type.small, color: colors.textSoft, fontSize: 12.5, textAlign: 'right' },
+  name: { ...type.small, fontWeight: '700', color: colors.text, fontSize: 13 },
+  mark: { ...type.small, color: colors.textSoft, fontSize: 13, textAlign: 'right' },
   missing: { color: colors.faint },
-  avg: { ...type.small, fontWeight: '800', color: colors.primary, fontSize: 12.5, textAlign: 'right' },
+  avg: { ...type.small, fontWeight: '700', color: colors.primary, fontSize: 13, textAlign: 'right' },
 };
 
 // ── End-of-term reports ─────────────────────────────────────────────────────

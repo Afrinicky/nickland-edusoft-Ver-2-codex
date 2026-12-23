@@ -4,7 +4,8 @@ import React from 'react';
 import { View, Text } from 'react-native';
 import { api } from '../../api';
 import { OfficeScreen, cedis, useOffice } from '../../office';
-import { Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, ProgressBar } from '../../ui';
+import { dateLabel } from '../../dash';
+import { Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, PageTitle, ProgressBar } from '../../ui';
 import { colors, spacing, type } from '../../theme';
 
 export default function Statement() {
@@ -19,12 +20,7 @@ export default function Statement() {
     <OfficeScreen state={state} skeleton={5}>
       {d ? (
         <>
-          <Card tone="primary">
-            <Muted>{d.term ? d.term.label : 'This window'}</Muted>
-            <Text style={{ ...type.small, color: colors.textSoft, marginTop: 2 }}>
-              {`${d.from} to ${d.to}`}
-            </Text>
-          </Card>
+          <PageTitle sub={`${d.term ? `${d.term.label} · ` : ''}${dateLabel(d.from)} to ${dateLabel(d.to)}`} />
 
           <Grid min={162}>
             <StatCard label="Income" value={cedis(totals.income)} tone="success" icon="trend" />
@@ -57,7 +53,7 @@ export default function Statement() {
                     { key: 'category', label: 'Source', render: (r) => String(r.category).replace(/_/g, ' ') },
                     { key: 'n', label: 'Entries', align: 'right', width: 84 },
                     { key: 'total', label: 'Amount', align: 'right', width: 128,
-                      render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                      render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                         fontVariant: ['tabular-nums'], color: colors.success }}>{cedis(r.total)}</Text> },
                   ]}
                   rows={d.income} />
@@ -76,7 +72,7 @@ export default function Statement() {
                     { key: 'category', label: 'Category', render: (r) => String(r.category).replace(/_/g, ' ') },
                     { key: 'n', label: 'Entries', align: 'right', width: 84 },
                     { key: 'total', label: 'Amount', align: 'right', width: 128,
-                      render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                      render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                         fontVariant: ['tabular-nums'], color: colors.warning }}>{cedis(r.total)}</Text> },
                   ]}
                   rows={d.expense} />
@@ -99,7 +95,7 @@ export default function Statement() {
                     { key: 'net', label: 'Net', align: 'right', width: 116,
                       render: (r) => {
                         const net = (r.income || 0) - (r.expense || 0);
-                        return <Text style={{ ...type.small, fontWeight: '800',
+                        return <Text style={{ ...type.small, fontWeight: '700',
                           fontVariant: ['tabular-nums'],
                           color: net >= 0 ? colors.success : colors.danger }}>{cedis(net)}</Text>;
                       } },

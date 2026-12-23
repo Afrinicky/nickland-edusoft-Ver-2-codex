@@ -6,25 +6,29 @@ One system, three renderers: `mobile/src/theme.js` (phone + web app),
 
 ## Colour
 
-**Strategy: restrained.** Tinted neutrals, one accent doing real work. Violet is
+**Strategy: restrained.** Near-neutral greys, one accent doing real work. The
+accent is a deep indigo rather than the bright purple generated interfaces
+reach for, and it gives way to the school's own colour when one is set. It is
 never decorative — it marks the primary action, the current position, and
 nothing else.
 
 | Role | Token | Value | Why |
 |---|---|---|---|
-| Primary | `violet600` | `#5B3FE0` | 7.1:1 on white. Legible as text *and* as a button fill, so one hue covers both. |
-| Primary pressed | `violet700` | `#4A2FC7` | |
-| Canvas | `canvas` | `#F5F4FB` | White chrome needs somewhere to sit. Tinted 0.012 chroma toward violet, not toward warm. |
+| Primary | `violet600` | `#3D3D9E` | 9:1 on white. Legible as text *and* as a button fill, so one hue covers both. |
+| Primary pressed | `violet700` | `#313182` | |
+| Canvas | `canvas` | `#F6F6F9` | White cards need somewhere to sit. Barely tinted, and never toward warm. |
 | Surface | `surface` | `#FFFFFF` | |
 | Ink | `ink900` | `#14142B` | 15.8:1. Headings and figures. |
 | Body | `ink700` | `#3A3A55` | 9.6:1. |
-| Muted | `ink500` | `#61617E` | 5.6:1 — passes for body, so a caption is never below the floor. |
+| Muted | `ink500` | `#5C5C73` | 6.4:1 — passes for body, so a caption is never below the floor. |
 | Faint | `ink400` | `#8A8AA3` | 3.4:1. **Decoration and icons only.** Never body text. |
-| Border | `line` | `#E7E5F2` | |
+| Border | `line` | `#E3E3EB` | |
 | Chrome | `ink950` | `#15132B` | Retired. Nothing in the app uses it. |
 
-Judgement colours carry meaning, never decoration: `#12864A` good, `#B26205`
-attention, `#C7343A` wrong, `#0E8E8E` computed/live.
+Judgement colours carry meaning, never decoration: `#0F7A43` good, `#9E5604`
+attention, `#BE2F35` wrong, `#0B7878` computed/live. Each clears 4.5:1 as text
+on white, on the canvas and on its own tint. An ordinary figure is ink: a row
+of totals in four colours says nothing about any of them.
 
 **Contrast floor: 4.5:1 for anything a person reads.** `ink400` is the only
 token below it and it is barred from text. `npm run test:contrast` measures
@@ -36,16 +40,12 @@ every pairing and fails the build below the floor.
 dark panel down one side; both are gone. The top bar, the drawer, the sidebar
 and the bottom bar are all one white surface with hairline borders.
 
-Violet appears in exactly three places and means the same thing in each:
+The accent marks where you are and what to press: the navigation item in force,
+the line under the active tab, the primary button, a link. A header, a total or
+a person's profile is a white card with ink on it.
 
-- the **pill** on the navigation item you are on, and on the active tab,
-- the **primary button**,
-- one **card** per screen, carrying the figure that screen is about — today's
-  progress, the amount outstanding — or the header over a person's own profile.
-
-A dark rail down the side of a light screen is a slab of ink with nothing on
-it, and in Ghanaian daylight a dark panel is a mirror. If a surface is not one
-of the three above, it is white.
+The browser at desktop width is the exception: it wears the desktop program's
+navy sidebar, from the sign-in page onwards, so the two feel like one system.
 
 ### Choosing from a list
 
@@ -53,10 +53,10 @@ A dropdown is a closed field that opens a panel anchored **under the field**, on
 every screen size. It was a bottom sheet on phones, which put the list at the
 opposite end of the screen from the field being answered.
 
-The panel is a folder-tab strip over a white card of rows. The tab in force is
-raised and carries a rule under its label. A row is a circle, a name, whatever
-qualifies it in muted text, and a tick on the one in force, with the rule
-between rows inset to where the text starts.
+The panel is one white card. Where the list has groups they sit across the top
+as the same underlined tabs every module uses. A row is a circle, a name,
+whatever qualifies it in muted text, and a tick on the one in force, with the
+rule between rows inset to where the text starts.
 
 It takes the room that is actually below the field, down to a margin off the
 bottom of the window — not a fixed height. A search box appears only past
@@ -85,14 +85,16 @@ written to fix. Weight and letter-spacing carry the hierarchy instead.
 'Helvetica Neue', Arial, sans-serif
 ```
 
-Six sizes and nothing between them: display 30 / title 22 / heading 17 / body 15
-/ small 13 / micro 11. Figures are tabular so columns line up. Negative tracking
+Six sizes and nothing between them: display 28 / title 21 / heading 16 / body 15
+/ small 13 / micro 12. Nothing a person reads is below 12, and nothing is set in
+capitals for effect. Figures are tabular so columns line up. Negative tracking
 on the large weights only, floor −0.03em.
 
 ## Shape and depth
 
-Radii: `xs 8 · sm 12 · md 16 · lg 20 · xl 28 · pill`. The reference language is
-soft, not round: a card is 20, a row inside it is 12, a button is 14.
+Radii: `xs 6 · sm 8 · md 12 · lg 12 · xl 18 · pill`. A card is 12, a button and a
+field are 8, a sheet is 18. Cards do not go inside cards: a group within one is
+a heading and a hairline.
 
 Three elevations, and they mean resting / raised / floating. A screen where
 everything floats has no hierarchy. Borders are hairline and do the structural
@@ -106,12 +108,22 @@ work; shadow is for things that genuinely sit above the page.
   screen transition.
 - Curves: ease-out only — `cubic-bezier(0.16, 1, 0.3, 1)`. No bounce, no
   elastic. This is a school's records, not a game.
-- What moves: entrance of a list (staggered ≤50ms apart, capped at 8 items),
-  the drawer, a sheet, a press (scale 0.97), a tab indicator, a progress ring.
+- What moves: entrance of a list (28ms apart, capped at 6 items),
+  the drawer, a sheet, a press (scale 0.97), the line sliding under a tab, a bar growing to its value once.
 - **Content is visible by default.** A reveal enhances what is already painted;
   nothing is gated behind a transition that a headless render or a background
   tab would never fire.
 - `prefers-reduced-motion` removes movement and keeps a 120ms crossfade.
+
+## Controls
+
+- 44px is the smallest thing a finger is asked to hit; 36px with a mouse.
+- Every icon is one stroke set. No emoji, no ticks or arrows typed as text.
+- Every field has a visible label; every icon-only button has a spoken one; every
+  screen and every card has a real heading.
+- On a phone, a row's buttons go under its text, not beside it.
+- A screen that could not load says so. It never shows GHS 0.00 instead.
+- Dates are written `23 Dec 2026`, never `2026-12-23`.
 
 ## Banned
 

@@ -22,15 +22,14 @@ import { api, money, firstName } from '../../api';
 import {
   Screen, Card, Section, Grid, StatCard, Heading, Title, Body, Muted, Micro,
   Button, Badge, ErrorNote, Skeleton, IconTile, EmptyState, ListRow, Divider,
-  ProgressRing, Avatar, Crest, Toolbar, MenuRow,
+  ProgressBar, Avatar, Crest, Toolbar, MenuRow,
 } from '../../ui';
 import { ContactSchool } from '../../actions';
 import { Appear, AppearList, Press, useCountUp } from '../../motion';
 import { Icon } from '../../icons';
 import { can } from '../../guard';
 import { useLayout } from '../../responsive';
-import { colors, palette, gradients, spacing, radius, shadow, type } from '../../theme';
-import { Gradient } from '../../ui';
+import { colors, spacing, type } from '../../theme';
 
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -150,22 +149,22 @@ export default function MyDay({ grid = null }) {
     }>
       <ErrorNote message={error} />
 
-      {/* The greeting sits on the page, not on a slab of colour — the way the
-          reference has it. Violet appears once, on the card carrying the one
-          figure the screen is about. */}
+      {/* The greeting sits on the page, not on a slab of colour. How far the day
+          has got is a line at the head of the day's own list rather than a
+          card of its own above it, saying the same thing twice. */}
       <Appear distance={10}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: 2 }}>
           <Avatar name={name || 'Teacher'} photo={profile?.photo} size={46} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ ...type.title, color: colors.text, fontSize: layout.isCompact ? 20 : 23 }}>
-              Hi, {firstName(name)}
+            <Text numberOfLines={2} style={{ ...type.title, color: colors.text, fontSize: layout.isCompact ? 18 : 21, lineHeight: layout.isCompact ? 23 : 27 }}>
+              {greeting()}, {firstName(name)}
             </Text>
             <Muted numberOfLines={1} style={{ marginTop: 2 }}>
-              {greeting()} · {now.toLocaleDateString('en-GB', {
+              {now.toLocaleDateString('en-GB', {
                 weekday: layout.isCompact ? 'short' : 'long',
                 day: 'numeric',
                 month: layout.isCompact ? 'short' : 'long',
-              })}
+              })}{data.term?.label ? ` · ${data.term.label}` : ''}
             </Muted>
           </View>
           {hr?.has_staff && !clockedOut ? (
@@ -179,49 +178,26 @@ export default function MyDay({ grid = null }) {
         </View>
       </Appear>
 
-      <Appear distance={12} delay={60}>
-        <Gradient colors={gradients.brand} angle={128} style={[styles.progress, shadow.raised]}>
-          <View pointerEvents="none" style={styles.progressGlow} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ ...type.micro, color: 'rgba(255,255,255,0.72)' }}>TODAY'S PROGRESS</Text>
-              <Text numberOfLines={2} style={{ ...type.body, color: '#fff', fontWeight: '700', fontSize: 16, marginTop: 6 }}>
-                {jobs.length === 0
-                  ? 'Nothing assigned to you yet'
-                  : doneCount === jobs.length
-                    ? "Everything on today's list is done."
-                    : `${doneCount} of ${jobs.length} done — ${jobs.find(j => j.state !== 'done')?.label.toLowerCase()} next.`}
-              </Text>
-              <Text numberOfLines={1} style={{ ...type.small, color: 'rgba(255,255,255,0.64)', marginTop: 5 }}>
-                {[data.term?.label, clockedIn ? `On duty since ${String(clockedIn).slice(0, 5)}` : null]
-                  .filter(Boolean).join('  ·  ')}
-              </Text>
-            </View>
-            <ProgressRing value={pct} size={74} thickness={8} tone="chrome" />
-          </View>
-        </Gradient>
-      </Appear>
-
       {/* What today needs. Each row is a job, its state, and a way into it. */}
       {jobs.length > 0 && (
         <Section
-          title="Today" icon="list"
-          subtitle="What the day still needs from you."
+          title="Today"
+          subtitle={doneCount === jobs.length ? 'Everything on the list is done.' : `${doneCount} of ${jobs.length} done`}
           action={<Button size="sm" variant="ghost" title="Timetable" full={false} onPress={() => router.push('/app/academics?tab=timetable')} />}
         >
+          <ProgressBar value={pct} />
           <AppearList>
             {jobs.map((j, i) => (
               <ListRow
                 key={j.key}
                 icon={j.icon}
-                iconTone={j.state === 'done' ? 'success' : j.state === 'doing' ? 'warning' : 'primary'}
+                iconTone={j.state === 'done' ? 'success' : 'primary'}
                 title={j.label}
                 subtitle={j.note}
                 last={i === jobs.length - 1}
                 badge={
                   j.state === 'done' ? <Badge tone="success" label="Done" icon="tick" />
-                    : j.state === 'doing' ? <Badge tone="warning" label="In progress" />
-                      : <Badge tone="neutral" label="To do" />
+                    : j.state === 'doing' ? <Badge tone="warning" label="In progress" /> : null
                 }
                 onPress={j.href ? () => router.push(j.href) : j.onPress || undefined}
               />
@@ -260,11 +236,11 @@ export default function MyDay({ grid = null }) {
 
       {/* The school's numbers — last, and only the ones this account may see. */}
       {!data.denied && (
-        <Grid min={152}>
-          <StatCard label="Active pupils" value={m.students ?? '—'} icon="users" />
-          <StatCard label="Active staff" value={m.staff ?? '—'} icon="badge" />
-          {m.fees_collected != null && <StatCard label="Fees collected" value={money(m.fees_collected)} tone="success" icon="cash" />}
-          {m.fees_outstanding != null && <StatCard label="Fees outstanding" value={money(m.fees_outstanding)} tone="danger" icon="alert" />}
+        <Grid min={150}>
+          {m.students != null && <StatCard label="Active pupils" value={m.students} />}
+          {m.staff != null && <StatCard label="Active staff" value={m.staff} />}
+          {m.fees_collected != null && <StatCard label="Fees collected" value={money(m.fees_collected)} />}
+          {m.fees_outstanding != null && <StatCard label="Fees outstanding" value={money(m.fees_outstanding)} />}
         </Grid>
       )}
 
@@ -293,7 +269,7 @@ export default function MyDay({ grid = null }) {
       {/* The school itself, and a way to reach the office. */}
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' }}>
-          <Crest logo={brand.logo} size={44} tone="light" />
+          <Crest logo={brand.logo} name={brand.school?.name} size={44} tone="light" />
           <View style={{ flex: 1, minWidth: 150 }}>
             <Heading numberOfLines={1}>{brand.school?.name || profile?.school?.name || 'Your school'}</Heading>
             {brand.school?.motto ? <Muted numberOfLines={1}>{brand.school.motto}</Muted> : null}
@@ -311,11 +287,3 @@ export default function MyDay({ grid = null }) {
     </Screen>
   );
 }
-
-const styles = {
-  progress: { borderRadius: radius.lg, padding: spacing.xl, overflow: 'hidden' },
-  progressGlow: {
-    position: 'absolute', right: -60, top: -70, width: 210, height: 210,
-    borderRadius: 105, backgroundColor: 'rgba(255,255,255,0.09)',
-  },
-};

@@ -86,7 +86,7 @@ export default function Staff() {
         {detail.data === null ? <Muted>Loading…</Muted> : person ? (
           <>
             <Card tone="primary">
-              <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>{person.name}</Text>
+              <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>{person.name}</Text>
               <Muted>{[person.staff_number, person.designation || person.role].filter(Boolean).join(' · ')}</Muted>
               {person.phone ? <Muted>{person.phone}</Muted> : null}
               {person.hire_date ? <Muted>{`Since ${shortDate(person.hire_date)}`}</Muted> : null}
@@ -95,7 +95,7 @@ export default function Staff() {
             {detail.data.may_see_pay ? (
               <Card>
                 <Muted>Pay</Muted>
-                <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+                <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>
                   {person.base_salary ? cedis(person.base_salary) : 'Not set'}
                 </Text>
                 {person.bank_name ? <Muted>{`${person.bank_name} · ${person.bank_account || ''}`}</Muted> : null}

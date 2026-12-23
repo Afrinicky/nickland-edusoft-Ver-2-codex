@@ -25,12 +25,12 @@
 // built out of Views. `Platform.OS` decides, once, in `Svg` below. Nothing
 // else in this file knows which it is, and the phone app is unchanged.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Platform, Pressable } from 'react-native';
-import { colors, palette, type, spacing, radius, shadow, motion } from './theme';
+import { colors, palette, type, fontFamily, spacing, radius, shadow, motion } from './theme';
 import { Icon } from './icons';
-import { Avatar, Gradient, ProgressRing, figureSize } from './ui';
-import { Press, Appear } from './motion';
+import { Avatar, OnSurface, ProgressRing, StatCard } from './ui';
+import { Press, Appear, useReducedMotion } from './motion';
 import { useLayout } from './responsive';
 
 const IS_WEB = Platform.OS === 'web';
@@ -53,19 +53,23 @@ export function whenLabel(ts) {
   if (!ts) return '';
   const d = new Date(String(ts).length <= 10 ? `${ts}T00:00:00` : ts);
   if (Number.isNaN(d.getTime())) return String(ts);
+  // A date with no time on it was read as midnight, and every receipt on the
+  // dashboard said "Today, 00:00".
+  const dayOnly = String(ts).length <= 10;
   const today = new Date();
   const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (d.toDateString() === today.toDateString()) return `Today, ${time}`;
-  if (d.toDateString() === yesterday.toDateString()) return `Yesterday, ${time}`;
-  return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}, ${time}`;
+  const day = d.toDateString() === today.toDateString() ? 'Today'
+    : d.toDateString() === yesterday.toDateString() ? 'Yesterday'
+      : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return dayOnly ? day : `${day}, ${time}`;
 }
 
 export function dateLabel(v) {
   if (!v) return '—';
   const d = new Date(String(v).length <= 10 ? `${v}T00:00:00` : v);
   if (Number.isNaN(d.getTime())) return String(v);
-  return d.toLocaleDateString('en-GB');
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export const fullName = (r) => `${(r && r.surname) || ''} ${(r && r.first_name) || ''}`.trim();
@@ -93,57 +97,25 @@ const SText = svg('text');
 
 // ══ Metric card ═════════════════════════════════════════════════════════════
 //
-// The desktop's `.metric-card`: a 44px tinted disc on the left, and on the
-// right the label, the figure, one line of context, and — where there is
-// somewhere to go — a link.
+// The same card every other figure in the app sits in (StatCard), with room
+// for a link. It had a drawing of its own — a tinted disc in one of five
+// colours and a figure in one of four — so a dashboard was nine colours before
+// anybody had read a number on it.
 //
 // The context line is the part that matters. "GHS 0.00" is not a fact anybody
 // can act on; "GHS 0.00 — 0 students" says the school has no arrears, which is
 // a different statement and the one a head teacher is reading for.
 
-export const METRIC_TONES = {
-  blue:   { fill: '#EFF6FF', ink: '#1D4ED8' },
-  green:  { fill: '#F0FDF4', ink: '#15803D' },
-  red:    { fill: '#FEF2F2', ink: '#B91C1C' },
-  orange: { fill: '#FFF7ED', ink: '#C2410C' },
-  purple: { fill: '#FAF5FF', ink: '#7C3AED' },
-};
-
-const VALUE_INK = {
-  success: '#15803D',
-  danger:  colors.danger,
-  accent:  colors.accent,
-  default: colors.text,
-};
-
 export function MetricCard({
-  label, value, sub, link, onPress, icon, tone = 'blue', valueTone = 'default',
+  label, value, sub, link, onPress, icon, tone, valueTone = 'default',
   index = 0, extra,
 }) {
-  const t = METRIC_TONES[tone] || METRIC_TONES.blue;
   return (
-    <Appear delay={Math.min(index, 6) * motion.stagger} distance={10}>
-      <View style={styles.metric}>
-        <View style={[styles.metricIcon, { backgroundColor: t.fill }]}>
-          <Icon name={icon} size={22} color={t.ink} />
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={2} style={styles.metricLabel}>{label}</Text>
-          {/* "GHS 15,600.00" is thirteen characters, and a fifth of a
-              1400-pixel window is not thirteen characters at 22px. The desktop
-              lets it overflow its card; here it steps down a size instead,
-              because a figure cut to "GHS 15,6…" is a dashboard that looks
-              fine and says nothing. Money is never abbreviated to "15.6k" —
-              a head teacher reading the term's income wants the pesewas. */}
-          <Text numberOfLines={1} style={[styles.metricValue,
-            { fontSize: figureSize(value, 22), color: VALUE_INK[valueTone] || VALUE_INK.default }]}>
-            {value}
-          </Text>
-          {sub ? <Text numberOfLines={2} style={styles.metricSub}>{sub}</Text> : null}
-          {extra}
-          {link ? <MetricLink label={link} onPress={onPress} /> : null}
-        </View>
-      </View>
+    <Appear delay={Math.min(index, motion.staggerMax) * motion.stagger} distance={6} style={{ flexGrow: 1 }}>
+      <StatCard label={label} value={value} note={sub} icon={icon}
+                tone={valueTone === 'danger' ? 'danger' : undefined}
+                extra={extra}
+                action={link ? <MetricLink label={link} onPress={onPress} /> : null} />
     </Appear>
   );
 }
@@ -159,7 +131,7 @@ export function MetricLink({ label, onPress, tone }) {
         styles.metricLinkText,
         tone === 'danger' && { color: colors.danger },
         hover && { textDecorationLine: 'underline' },
-      ]}>{label}</Text>
+      ]}>{plain(label)}</Text>
     </Pressable>
   );
 }
@@ -177,7 +149,7 @@ export function MetricLink({ label, onPress, tone }) {
 export function MetricRow({ children, columns = 5 }) {
   const layout = useLayout();
   const cells = React.Children.toArray(children).filter(Boolean);
-  const across = layout.isDesktop ? columns : layout.isTablet ? Math.min(3, columns) : 1;
+  const across = layout.isDesktop ? columns : layout.isTablet ? Math.min(3, columns) : 2;
   return (
     <View style={styles.metricRow}>
       {cells.map((child, i) => (
@@ -194,20 +166,22 @@ export function MetricRow({ children, columns = 5 }) {
 // The desktop's `.card` with a `.section-header`: a title on the left and,
 // where there is more of the thing behind it, "View all →" on the right.
 
+// The arrow at the end of "View all →" said what the colour already says.
+const plain = (l) => (typeof l === 'string' ? l.replace(/\s*→$/, '') : l);
+
 export function SectionCard({ title, icon, right, viewAll, onViewAll, children, footer, style, padded = true }) {
   return (
     <View style={[styles.card, style]}>
       {(title || right || viewAll) ? (
         <View style={styles.sectionHead}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-            {icon ? <Icon name={icon} size={16} color={colors.text} /> : null}
-            <Text numberOfLines={1} style={styles.sectionTitle}>{title}</Text>
+            <Text accessibilityRole="header" aria-level={2} numberOfLines={1} style={styles.sectionTitle}>{title}</Text>
           </View>
           {viewAll ? <ViewAll label={viewAll} onPress={onViewAll} /> : right}
         </View>
       ) : null}
       <View style={padded ? null : { marginHorizontal: -spacing.lg, marginBottom: -spacing.lg }}>
-        {children}
+        <OnSurface>{children}</OnSurface>
       </View>
       {footer ? <View style={styles.sectionFooter}>{footer}</View> : null}
     </View>
@@ -217,9 +191,9 @@ export function SectionCard({ title, icon, right, viewAll, onViewAll, children, 
 export function ViewAll({ label = 'View all →', onPress }) {
   const [hover, setHover] = useState(false);
   return (
-    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole="link"
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole="link" hitSlop={12}
                onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}>
-      <Text style={[styles.viewAll, hover && { textDecorationLine: 'underline' }]}>{label}</Text>
+      <Text style={[styles.viewAll, hover && { textDecorationLine: 'underline' }]}>{plain(label)}</Text>
     </Pressable>
   );
 }
@@ -265,15 +239,12 @@ export function EmptyLine({ children, height }) {
   );
 }
 
-/** The desktop's `.info-banner`: a tinted strip with a coloured rule down its
- *  left-hand edge, for a setting somebody should know is on or off. */
+/** A setting somebody should know is on or off, as a tinted strip. */
 export function Banner({ children, tone = 'info' }) {
-  const t = tone === 'warning'
-    ? { bg: palette.amber100, rule: colors.warning }
-    : tone === 'danger' ? { bg: palette.red100, rule: colors.danger }
-      : { bg: colors.primarySoft, rule: colors.primary };
+  const bg = tone === 'warning' ? palette.amber100
+    : tone === 'danger' ? palette.red100 : colors.primarySoft;
   return (
-    <View style={[styles.banner, { backgroundColor: t.bg, borderLeftColor: t.rule }]}>
+    <View style={[styles.banner, { backgroundColor: bg }]}>
       <Text style={styles.bannerText}>{children}</Text>
     </View>
   );
@@ -286,8 +257,9 @@ export function Banner({ children, tone = 'info' }) {
 // in thousands. Drawn to the same 100×60 viewBox it uses, so the line weights
 // and the dot radii come out identical.
 
-const INCOME_INK = '#3B82F6';
-const EXPENSE_INK = '#F59E0B';
+// The school's own two colours, so the chart belongs to the page it is on.
+const INCOME_INK = colors.primary;
+const EXPENSE_INK = colors.accent;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthName = (ym) => MONTHS[parseInt(String(ym).split('-')[1], 10) - 1] || String(ym);
 
@@ -356,18 +328,13 @@ export function IncomeExpenseChart({ income = [], expense = [], height = 200 }) 
                width="100%" height={height} style={{ display: 'block', overflow: 'visible' }}>
             {[0.25, 0.5, 0.75].map(f => (
               <SLine key={f} x1="0" y1={H * f} x2={W} y2={H * f}
-                     stroke="#E5E7EB" strokeWidth="0.2" strokeDasharray="0.5,0.5" />
+                     stroke={colors.border} strokeWidth="1" vectorEffect="non-scaling-stroke" />
             ))}
-            <SPolygon points={`0,${H} ${points(expenseData)} ${W},${H}`} fill={EXPENSE_INK} fillOpacity="0.15" />
-            <SPolygon points={`0,${H} ${points(incomeData)} ${W},${H}`} fill={INCOME_INK} fillOpacity="0.15" />
-            <SPolyline points={points(expenseData)} fill="none" stroke={EXPENSE_INK} strokeWidth="0.5" />
-            <SPolyline points={points(incomeData)} fill="none" stroke={INCOME_INK} strokeWidth="0.5" />
-            {incomeData.map((v, i) => (
-              <SCircle key={`i${i}`} cx={xAt(i)} cy={yAt(v)} r="0.7" fill={INCOME_INK} />
-            ))}
-            {expenseData.map((v, i) => (
-              <SCircle key={`e${i}`} cx={xAt(i)} cy={yAt(v)} r="0.7" fill={EXPENSE_INK} />
-            ))}
+            <SPolygon points={`0,${H} ${points(incomeData)} ${W},${H}`} fill={INCOME_INK} fillOpacity="0.07" />
+            <SPolyline points={points(expenseData)} fill="none" stroke={EXPENSE_INK} strokeWidth="2"
+                       strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <SPolyline points={points(incomeData)} fill="none" stroke={INCOME_INK} strokeWidth="2"
+                       strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           </Svg>
           <View style={styles.chartXAxis}>
             {months.map(m => <Text key={m} style={styles.axisText}>{monthName(m)}</Text>)}
@@ -403,15 +370,18 @@ export function LegendChip({ color, label }) {
 // and on a handset it is the app's own dial, which is the same reading in a
 // smaller frame.
 
-const COLLECTED_INK = '#22C55E';
-const OUTSTANDING_INK = '#EF4444';
+// What is in, against what is not in yet. The remainder is the track rather than
+// a red ring: at the start of a term it is most of the circle, and there is
+// nothing wrong with that.
+const COLLECTED_INK = colors.primary;
+const OUTSTANDING_INK = colors.border;
 
 export function CollectionDonut({ collected, outstanding, total, pct = 0, size = 160 }) {
   const p = Math.max(0, Math.min(100, Math.round(num(pct))));
   return (
     <View style={styles.donutRow}>
       <View style={{ flexShrink: 0 }}>
-        {canDrawSvg ? <DonutSvg pct={p} size={size} /> : <ProgressRing value={p} size={124} thickness={16} tone="success" label="Collected" />}
+        {canDrawSvg ? <DonutSvg pct={p} size={size} /> : <ProgressRing value={p} size={124} thickness={12} label="Collected" />}
       </View>
       <View style={styles.donutLegend}>
         <LegendRow color={COLLECTED_INK} label="Collected" value={`${ghs(collected)} (${p}%)`} />
@@ -426,10 +396,14 @@ export function CollectionDonut({ collected, outstanding, total, pct = 0, size =
 }
 
 function DonutSvg({ pct, size }) {
-  const stroke = Math.round(size * 0.1125);       // 18 at 160, as the desktop
+  const stroke = Math.round(size * 0.085);
   const r = size / 2 - stroke / 2;
   const circumference = 2 * Math.PI * r;
-  const lit = (pct / 100) * circumference;
+  // Sweeps round once, so the eye lands on the proportion and not on the paint.
+  const reduced = useReducedMotion();
+  const [on, setOn] = useState(reduced);
+  useEffect(() => { const id = requestAnimationFrame(() => setOn(true)); return () => cancelAnimationFrame(id); }, []);
+  const lit = on ? (pct / 100) * circumference : 0;
   const c = size / 2;
   return (
     <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block' }}>
@@ -437,11 +411,12 @@ function DonutSvg({ pct, size }) {
                transform={`rotate(-90 ${c} ${c})`} />
       <SCircle cx={c} cy={c} r={r} stroke={COLLECTED_INK} strokeWidth={stroke} fill="none"
                strokeDasharray={`${lit} ${circumference}`} strokeLinecap="butt"
+               style={reduced ? undefined : { transition: 'stroke-dasharray 700ms cubic-bezier(0.16,1,0.3,1)' }}
                transform={`rotate(-90 ${c} ${c})`} />
       <SText x={c} y={c - 2} textAnchor="middle" fontSize={size * 0.175} fontWeight="700"
-             fill={colors.text} style={{ fontFamily: 'inherit' }}>{`${pct}%`}</SText>
-      <SText x={c} y={c + 18} textAnchor="middle" fontSize={size * 0.069}
-             fill={colors.muted} style={{ fontFamily: 'inherit' }}>Collected</SText>
+             fill={colors.text} style={{ fontFamily }}>{`${pct}%`}</SText>
+      <SText x={c} y={c + 18} textAnchor="middle" fontSize={13}
+             fill={colors.muted} style={{ fontFamily }}>Collected</SText>
     </Svg>
   );
 }
@@ -486,7 +461,7 @@ export function DebtorRow({ person, amount, days, daysSuffix = 'days', onPress, 
       </View>
       <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
         <Text style={styles.rowAmountDanger}>{ghs(amount)}</Text>
-        {days != null ? <Text style={styles.rowMetaTight}>{`${Math.max(0, Math.round(num(days)))} ${daysSuffix}`}</Text> : null}
+        {num(days) > 0 ? <Text style={styles.rowMetaTight}>{`${Math.round(num(days))} ${Math.round(num(days)) === 1 ? daysSuffix.replace(/s$/, '') : daysSuffix}`}</Text> : null}
       </View>
     </Pressable>
   );
@@ -517,7 +492,7 @@ export function RankRow({ rank, name, meta, score, onPress }) {
                onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
                style={[styles.rankRow, hover && onPress && styles.listRowHover]}>
       <View style={[styles.rankBadge, rank <= 3 && styles.rankBadgeTop]}>
-        <Text style={[styles.rankBadgeText, rank <= 3 && { color: '#fff' }]}>{rank}</Text>
+        <Text style={[styles.rankBadgeText, rank <= 3 && { color: palette.gold700 }]}>{rank}</Text>
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={styles.rowName}>{name}</Text>
@@ -529,7 +504,7 @@ export function RankRow({ rank, name, meta, score, onPress }) {
 }
 
 /**
- * The school day, as a strip with the gold rule down the left.
+ * The school day: when, and what.
  *
  * Fixed hours until the timetable module owns them, and the desktop says so in
  * the same words, so nobody reading the two side by side has to wonder which
@@ -567,10 +542,10 @@ export function BarList({ items = [], color, empty = 'Nothing to show', valueWid
         <View key={`${it.label}-${i}`} style={styles.barRow}>
           <Text numberOfLines={1} style={styles.barLabel}>{it.label}</Text>
           <View style={styles.barTrack}>
-            <View style={{
+            <View style={[styles.grow, {
               width: `${(num(it.value) / max) * 100}%`, height: '100%',
               borderRadius: 4, backgroundColor: it.color || color || colors.primary,
-            }} />
+            }]} />
           </View>
           <Text numberOfLines={1} style={[styles.barCount, { minWidth: valueWidth }]}>
             {format ? format(it.value) : String(it.value)}
@@ -591,17 +566,17 @@ export function AvgBar({ value, max = 100, color, width = 80 }) {
   );
 }
 
-/** The colour a mark or a collection rate is worth — the desktop's thresholds. */
+/** The colour a mark is worth: good, ordinary, needs watching, failing. */
 export function rateInk(v) {
   if (v == null) return colors.muted;
-  if (v >= 80) return '#15803D';
-  if (v >= 70) return '#0369A1';
-  if (v >= 60) return '#B45309';
-  return '#B91C1C';
+  if (v >= 80) return colors.success;
+  if (v >= 60) return colors.textSoft;
+  if (v >= 50) return colors.warning;
+  return colors.danger;
 }
 
 export function collectionInk(pct) {
-  return pct >= 70 ? '#15803D' : pct >= 40 ? '#B45309' : '#B91C1C';
+  return pct >= 70 ? colors.success : pct >= 40 ? colors.warning : colors.danger;
 }
 
 /** Two segments of one bar: the desktop's gender split. */
@@ -624,7 +599,7 @@ export function SplitRow({ color, label, count, pct }) {
         <Text style={styles.splitLabel}>{label}</Text>
       </View>
       <Text style={styles.splitValue}>
-        <Text style={{ fontWeight: '800', color: colors.text }}>{count}</Text>
+        <Text style={{ fontWeight: '700', color: colors.text }}>{count}</Text>
         <Text style={{ color: colors.muted }}>{`  (${pct}%)`}</Text>
       </Text>
     </View>
@@ -642,39 +617,32 @@ export function QuickAction({ icon, label, onPress }) {
       onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
       style={[styles.quickAction, hover && styles.quickActionHover]}
     >
-      <Icon name={icon} size={20} color={hover ? colors.primary : colors.textSoft} />
-      <Text numberOfLines={2} style={[styles.quickActionText, hover && { color: colors.primary }]}>{label}</Text>
+      <Icon name={icon} size={18} color={colors.primary} />
+      <Text numberOfLines={2} style={styles.quickActionText}>{label}</Text>
     </Pressable>
   );
 }
 
 /**
- * Finance's four coloured cards. The one place in the product where a control
- * is a block of colour rather than a bordered box, and it earns it: recording
- * money and recording a bill are the two things that screen exists for, and
- * they should not look like the report links beside them.
+ * The jobs a money screen exists for, as cards you press.
+ *
+ * They were four blocks of saturated gradient, green, red, blue and amber,
+ * under a row of figures that needed reading. A white card with its icon and
+ * its name is found just as fast and does not compete with the money.
  */
-// The same four gradients the desktop uses, at the same 135°.
-export const ACTION_INKS = {
-  income:  ['#15803D', '#22C55E'],
-  expense: ['#B91C1C', '#EF4444'],
-  reports: ['#1B3A6B', '#3B82F6'],
-  budget:  ['#C9961A', '#F59E0B'],
-};
-
-export function ActionCard({ icon, title, sub, tone = 'income', onPress }) {
-  const stops = ACTION_INKS[tone] || ACTION_INKS.income;
+export function ActionCard({ icon, title, sub, onPress }) {
+  const [hover, setHover] = useState(false);
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
-      <Gradient colors={stops} angle={135} style={styles.actionCard}>
-        <View style={styles.actionIcon}>
-          <Icon name={icon} size={20} color="#fff" />
-        </View>
+    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={title} fill
+           onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}>
+      <View style={[styles.actionCard, { flexGrow: 1 }, hover && styles.quickActionHover]}>
+        <Icon name={icon} size={20} color={colors.primary} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={styles.actionTitle}>{title}</Text>
           <Text numberOfLines={2} style={styles.actionSub}>{sub}</Text>
         </View>
-      </Gradient>
+        <Icon name="chevron" size={16} color={colors.faint} />
+      </View>
     </Press>
   );
 }
@@ -694,22 +662,9 @@ export function CardGrid({ children, min = 220 }) {
 
 const styles = StyleSheet.create({
   // ── metric card ──
-  metricRow: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -7, marginBottom: 4 },
-  metricCell: { flexGrow: 1, flexShrink: 1, minWidth: 188, paddingHorizontal: 7, paddingBottom: 14 },
-  metric: {
-    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
-    borderRadius: radius.md, paddingVertical: 18, paddingHorizontal: 20,
-    flexDirection: 'row', alignItems: 'flex-start', gap: 14, minHeight: 118,
-    ...shadow.rest,
-  },
-  metricIcon: {
-    width: 44, height: 44, borderRadius: 22, flexShrink: 0,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  metricLabel: { ...type.small, fontSize: 12, color: colors.muted, marginBottom: 4 },
-  metricValue: { ...type.numeric, fontSize: 22, lineHeight: 26 },
-  metricSub: { ...type.small, fontSize: 11, color: colors.muted, marginTop: 2, lineHeight: 15 },
-  metricLinkText: { ...type.small, fontSize: 12, fontWeight: '600', color: colors.primary, marginTop: 8 },
+  metricRow: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6, marginBottom: 4 },
+  metricCell: { flexGrow: 1, flexShrink: 1, minWidth: 140, paddingHorizontal: 6, paddingBottom: 12 },
+  metricLinkText: { ...type.small, fontWeight: '600', color: colors.primary, marginTop: 8 },
 
   // ── card and section ──
   card: {
@@ -720,8 +675,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     gap: spacing.md, marginBottom: 14,
   },
-  sectionTitle: { ...type.small, fontSize: 14, fontWeight: '700', color: colors.text },
-  viewAll: { ...type.small, fontSize: 12, fontWeight: '600', color: colors.primary },
+  sectionTitle: { ...type.heading, color: colors.text },
+  viewAll: { ...type.small, fontWeight: '600', color: colors.primary },
   sectionFooter: {
     alignItems: 'center', marginTop: 14, paddingTop: 14,
     borderTopWidth: 1, borderTopColor: colors.border,
@@ -730,10 +685,10 @@ const styles = StyleSheet.create({
   dashCell: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8, paddingBottom: 16 },
 
   empty: { alignItems: 'center', paddingVertical: 30, paddingHorizontal: spacing.lg },
-  emptyText: { ...type.small, fontSize: 12, color: colors.muted, textAlign: 'center' },
+  emptyText: { ...type.small, color: colors.muted, textAlign: 'center' },
 
   banner: {
-    borderLeftWidth: 3, borderRadius: 6, paddingVertical: 10, paddingHorizontal: 14,
+    borderRadius: radius.control, paddingVertical: 10, paddingHorizontal: 14,
     marginBottom: 14,
   },
   bannerText: { ...type.small, fontSize: 13, color: colors.text, lineHeight: 19 },
@@ -751,8 +706,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between',
     paddingTop: 6, marginTop: 4, borderTopWidth: 1, borderTopColor: colors.border,
   },
-  axisText: { ...type.small, fontSize: 10.5, color: colors.muted },
-  chartRowLabel: { ...type.small, fontSize: 11, color: colors.muted, marginBottom: 3 },
+  axisText: { ...type.small, fontSize: 12, color: colors.muted },
+  chartRowLabel: { ...type.small, fontSize: 12, color: colors.muted, marginBottom: 3 },
   miniTrack: { height: 8, borderRadius: 4, backgroundColor: colors.borderSoft, overflow: 'hidden' },
 
   // ── donut ──
@@ -763,9 +718,8 @@ const styles = StyleSheet.create({
   legendValue: { ...type.small, fontSize: 12, fontWeight: '600', color: colors.text },
   legendTotal: {
     paddingTop: 10, marginTop: 4, borderTopWidth: 1, borderTopColor: colors.border,
-    borderStyle: 'dashed',
   },
-  legendTotalLabel: { ...type.small, fontSize: 11, color: colors.muted },
+  legendTotalLabel: { ...type.small, fontSize: 12, color: colors.muted },
   legendTotalValue: { ...type.small, fontSize: 14, fontWeight: '700', color: colors.text },
 
   // ── list rows ──
@@ -777,14 +731,14 @@ const styles = StyleSheet.create({
   listRowLast: { borderBottomWidth: 0 },
   listRowHover: { backgroundColor: colors.surfaceAlt },
   rowCode: {
-    ...type.small, fontSize: 10.5, color: colors.muted,
-    ...(IS_WEB ? { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } : null),
+    ...type.small, fontSize: 12, color: colors.muted,
+    fontVariant: ['tabular-nums'],
   },
-  rowName: { ...type.small, fontSize: 12.5, fontWeight: '600', color: colors.text },
-  rowMeta: { ...type.small, fontSize: 11, color: colors.muted },
-  rowMetaTight: { ...type.small, fontSize: 10.5, color: colors.muted, marginTop: 2 },
-  rowAmount: { ...type.small, fontSize: 12.5, fontWeight: '700', color: '#15803D', fontVariant: ['tabular-nums'] },
-  rowAmountDanger: { ...type.small, fontSize: 12.5, fontWeight: '700', color: colors.danger, fontVariant: ['tabular-nums'] },
+  rowName: { ...type.small, fontSize: 14, fontWeight: '500', color: colors.text },
+  rowMeta: { ...type.small, fontSize: 12, color: colors.muted },
+  rowMetaTight: { ...type.small, fontSize: 12, color: colors.muted, marginTop: 2 },
+  rowAmount: { ...type.small, fontSize: 14, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] },
+  rowAmountDanger: { ...type.small, fontSize: 14, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] },
 
   rankRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
@@ -794,24 +748,23 @@ const styles = StyleSheet.create({
     width: 28, height: 28, borderRadius: 14, flexShrink: 0,
     backgroundColor: colors.borderSoft, alignItems: 'center', justifyContent: 'center',
   },
-  rankBadgeTop: { backgroundColor: colors.accent },
-  rankBadgeText: { ...type.small, fontSize: 12, fontWeight: '800', color: colors.muted },
-  rankScore: { ...type.small, fontSize: 14, fontWeight: '800', color: '#15803D', fontVariant: ['tabular-nums'] },
+  rankBadgeTop: { backgroundColor: palette.gold100 },
+  rankBadgeText: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.muted },
+  rankScore: { ...type.small, fontSize: 14, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
 
   scheduleItem: {
     flexDirection: 'row', alignItems: 'flex-start', gap: 12,
-    paddingVertical: 8, paddingLeft: 12, marginBottom: 10,
-    borderLeftWidth: 3, borderLeftColor: colors.accent,
+    paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
-  scheduleTime: { ...type.small, fontSize: 11, color: colors.muted, minWidth: 88 },
-  scheduleTitle: { ...type.small, fontSize: 13, fontWeight: '600', color: colors.text },
-  scheduleSub: { ...type.small, fontSize: 11, color: colors.muted },
+  scheduleTime: { ...type.small, color: colors.muted, minWidth: 92, fontVariant: ['tabular-nums'] },
+  scheduleTitle: { ...type.small, fontSize: 14, fontWeight: '500', color: colors.text },
+  scheduleSub: { ...type.small, fontSize: 12, color: colors.muted },
 
   // ── bars ──
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  barLabel: { ...type.small, fontSize: 12, color: colors.text, width: 110, flexShrink: 0 },
-  barTrack: { flex: 1, height: 16, borderRadius: 4, backgroundColor: colors.borderSoft, overflow: 'hidden' },
-  barCount: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.text, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  barLabel: { ...type.small, color: colors.text, width: 110, flexShrink: 0 },
+  barTrack: { flex: 1, height: 10, borderRadius: 4, backgroundColor: colors.borderSoft, overflow: 'hidden' },
+  barCount: { ...type.small, fontWeight: '600', color: colors.text, textAlign: 'right', fontVariant: ['tabular-nums'] },
   avgTrack: { height: 6, borderRadius: 3, backgroundColor: colors.borderSoft, overflow: 'hidden' },
 
   splitTrack: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.borderSoft },
@@ -823,23 +776,25 @@ const styles = StyleSheet.create({
   cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   quickAction: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border,
-    borderRadius: radius.control, paddingVertical: 14, paddingHorizontal: 16, minHeight: 54,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
+    borderRadius: radius.control, paddingVertical: 10, paddingHorizontal: 14, minHeight: 48,
   },
-  quickActionHover: { backgroundColor: colors.primarySoft, borderColor: colors.primaryLine },
+  quickActionHover: { borderColor: colors.primaryLine, backgroundColor: colors.surfaceAlt },
   quickActionText: { ...type.small, fontSize: 13, fontWeight: '600', color: colors.text, flex: 1 },
 
   actionCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    borderRadius: radius.md, paddingVertical: 16, paddingHorizontal: 18, minHeight: 76,
-    ...shadow.rest,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
+    borderRadius: radius.md, paddingVertical: 14, paddingHorizontal: 16, minHeight: 68,
   },
-  actionIcon: {
-    width: 38, height: 38, borderRadius: 19, flexShrink: 0,
-    backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center',
-  },
-  actionTitle: { ...type.small, fontSize: 14, fontWeight: '800', color: '#fff', marginBottom: 2 },
-  actionSub: { ...type.small, fontSize: 11, color: 'rgba(255,255,255,0.9)', lineHeight: 15 },
+  actionTitle: { ...type.body, fontSize: 14, fontWeight: '600', color: colors.text },
+  actionSub: { ...type.small, color: colors.muted },
+
+  // Bars grow from their own zero, once.
+  grow: IS_WEB ? {
+    transformOrigin: 'left', animationDuration: '420ms', animationTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+    animationKeyframes: { '0%': { transform: 'scaleX(0)' }, '100%': { transform: 'scaleX(1)' } },
+  } : {},
 });
 
 export default {

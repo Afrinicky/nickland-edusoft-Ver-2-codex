@@ -48,7 +48,7 @@ export default function Debtors() {
                       { key: 'class_name', label: 'Class' },
                       { key: 'n', label: 'Pupils', align: 'right', width: 84 },
                       { key: 'total', label: 'Owing', align: 'right', width: 128,
-                        render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                        render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                                                       fontVariant: ['tabular-nums'], color: colors.danger }}>
                           {cedis(r.total)}</Text> },
                     ]}
@@ -83,7 +83,7 @@ export default function Debtors() {
                         tone={r.days_outstanding > 60 ? 'danger' : r.days_outstanding > 30 ? 'warning' : 'neutral'} />
                     )) },
                   { key: 'balance', label: 'Owing', align: 'right', width: 128,
-                    render: (r) => <Text style={{ ...type.small, fontWeight: '800',
+                    render: (r) => <Text style={{ ...type.small, fontWeight: '700',
                                                   fontVariant: ['tabular-nums'], color: colors.danger }}>
                       {cedis(r.balance)}</Text> },
                 ]}

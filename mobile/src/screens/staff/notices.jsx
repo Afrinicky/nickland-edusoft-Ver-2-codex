@@ -11,7 +11,7 @@ import { RequireModule } from '../../guard';
 import { api } from '../../api';
 import {
   Screen, Card, Section, Muted, Micro, Button, Badge, Sheet, Field, TextArea,
-  Flash, Skeleton, EmptyState, Fab, Grid, StatCard, PendingBadge,
+  Flash, Skeleton, EmptyState, Grid, StatCard, PendingBadge,
 } from '../../ui';
 import { useLayout } from '../../responsive';
 import { colors, spacing, type } from '../../theme';
@@ -72,7 +72,7 @@ function NoticesScreen() {
           <Section
             title="School notices" icon="bell"
             subtitle="What parents see in the app and on the portal."
-            action={canPost && !layout.isPhone
+            action={canPost
               ? <Button size="sm" title="Post a notice" icon="plus" onPress={() => setComposing(true)} full={false} />
               : null}
           >
@@ -97,8 +97,6 @@ function NoticesScreen() {
           </Section>
         </>
       )}
-
-      {canPost ? <Fab label="Post" onPress={() => setComposing(true)} /> : null}
 
       <Sheet
         visible={composing} onClose={() => setComposing(false)} title="Post a notice"

@@ -16,6 +16,7 @@ import {
   Screen, Card, Section, Heading, Title, Body, Muted, Micro, Button, Badge, Sheet,
   Field, TextArea, ErrorNote, Flash, InfoNote, Skeleton, EmptyState,
   DataTable, Grid, StatCard, KeyValue, Divider, SegmentedControl, Tabs, Avatar, Toolbar, Select,
+  useEmbedded,
 } from '../../ui';
 import { ClassPicker, useClasses } from '../../pickers';
 import { useBranding } from '../../brand';
@@ -42,6 +43,7 @@ function toneFor(score) {
 function ResultsScreen() {
   const { token, mode } = useAuth();
   const layout = useLayout();
+  const embedded = useEmbedded();
   const brand = useBranding();
   const { classes, error: classError } = useClasses(token);
 
@@ -120,10 +122,10 @@ function ResultsScreen() {
     <Screen variant="full" padded={false} refreshControl={
       <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />
     }>
-      <View style={[{ padding: layout.gutter, gap: spacing.md }, subjects.length > 3 ? null : pageWidth(layout)]}>
+      <View style={[{ padding: embedded ? 0 : layout.gutter, gap: spacing.md }, subjects.length > 3 ? null : pageWidth(layout)]}>
         <ErrorNote message={classError || error} />
 
-        <Card><ClassPicker classes={classes} value={classId} onChange={setClassId} /></Card>
+        <Card><ClassPicker last classes={classes} value={classId} onChange={setClassId} /></Card>
 
         {!classId ? (
           <Card><EmptyState icon="award" title="Choose a class" message="The broadsheet shows every pupil against every subject you teach in the class." /></Card>
@@ -153,7 +155,7 @@ function ResultsScreen() {
                   ...subjects.map(sub => ({
                     key: `s${sub.id}`, label: sub.code || sub.name, align: 'center',
                     render: (r) => {
-                      const sc = r.scores[sub.id];
+                      const sc = (r.scores || {})[sub.id];
                       const total = sc ? sc.total_score : null;
                       return <Text style={{ ...type.small, fontWeight: '700', color: total == null ? colors.faint : colors.text, fontVariant: ['tabular-nums'] }}>
                         {total == null ? '—' : total}
@@ -162,7 +164,7 @@ function ResultsScreen() {
                   })),
                   {
                     key: 'average', label: 'Average', align: 'right', width: 92,
-                    render: (r) => <Badge tone={toneFor(r.average)} label={r.average == null ? '—' : String(r.average)} />,
+                    render: (r) => <Badge tone={toneFor(r.average)} label={r.average == null ? '—' : Number(r.average).toFixed(1)} />,
                   },
                   {
                     key: 'rank', label: 'Position', align: 'right', width: 88,
@@ -255,7 +257,7 @@ function ResultsScreen() {
                   { label: 'Class', value: report.student?.class_name },
                   { label: 'Term', value: report.term?.label },
                   { label: 'Position', value: report.summary?.class_rank ? `${report.summary.class_rank} of ${report.summary.number_on_roll || '—'}` : null },
-                  { label: 'Average', value: report.summary?.average_score != null ? String(report.summary.average_score) : null },
+                  { label: 'Average', value: report.summary?.average_score != null ? Number(report.summary.average_score).toFixed(1) : null },
                   {
                     label: 'Attendance',
                     value: report.attendance?.total

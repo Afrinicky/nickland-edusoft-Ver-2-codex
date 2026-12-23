@@ -10,20 +10,19 @@
 // Rows that open a panel do it in place rather than pushing a new screen —
 // changing a password is four fields and does not deserve a route of its own.
 import React, { useEffect, useState } from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../auth';
 import { api } from '../../api';
 import {
-  Screen, Card, Section, Heading, Body, Muted, Micro, Button, Badge, Field,
+  Screen, Card, Section, Title, Heading, Body, Muted, Micro, Button, Badge, Field,
   ErrorNote, InfoNote, SuccessNote, Flash, Grid, StatCard, Avatar, KeyValue, Divider,
   MenuRow, Sheet, Toolbar, Crest,
 } from '../../ui';
 import { useBranding } from '../../brand';
 import { ContactSchool, PrintButton } from '../../actions';
 import { Appear } from '../../motion';
-import { colors, palette, gradients, spacing, radius, shadow, type } from '../../theme';
-import { Gradient } from '../../ui';
+import { colors, palette, spacing } from '../../theme';
 
 export default function Account() {
   const { profile, host, mode, token, signIn, signOut, forgetConnection } = useAuth();
@@ -96,32 +95,17 @@ export default function Account() {
 
   return (
     <Screen variant="reading">
-      {/* The reference puts a person's own face on a coloured header and their
-          settings underneath it. It reads as "this is yours" in a way a white
-          card with an avatar in the corner does not. */}
-      <Appear distance={12}>
-        <Gradient colors={gradients.brand} angle={128} style={[styles.head, shadow.raised]}>
-          <View pointerEvents="none" style={styles.headGlow} />
-          <View style={{ alignItems: 'center', gap: spacing.md }}>
-            <Avatar name={u.full_name} photo={profile?.photo} size={78} tone="chrome" ring />
-            <View style={{ alignItems: 'center', gap: 4 }}>
-              <Text numberOfLines={2} style={{ ...type.title, color: '#fff', textAlign: 'center' }}>
-                {u.full_name || 'Staff'}
-              </Text>
-              <Text numberOfLines={1} style={{ ...type.small, color: 'rgba(255,255,255,0.76)', fontWeight: '600' }}>
-                {u.username ? `@${u.username}` : (profile?.designation || 'Staff')}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-              <Badge tone="chrome" label={profile?.designation || 'Staff'} />
-              {profile?.is_admin ? <Badge tone="chrome" icon="crown" label="Administrator" /> : null}
-              <Badge tone="chrome" icon={online ? 'refresh' : 'tick'}
-                label={online ? 'Over the internet' : 'On the school network'} />
-            </View>
+      <Appear distance={6}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg, paddingVertical: spacing.sm }}>
+          <Avatar name={u.full_name} photo={profile?.photo} size={64} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Title numberOfLines={2}>{u.full_name || 'Staff'}</Title>
+            <Muted numberOfLines={1} style={{ marginTop: 2 }}>
+              {[profile?.designation || (profile?.is_admin ? 'Administrator' : 'Staff'), u.username].filter(Boolean).join(' · ')}
+            </Muted>
           </View>
-        </Gradient>
+        </View>
       </Appear>
-
 
       <Section title="Your account" icon="badge" padded>
         <MenuRow icon="badge" label="My work and my record" hint="Employment, attendance, leave, payslips"
@@ -136,7 +120,7 @@ export default function Account() {
 
       <Section title="Your school" icon="school">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md }}>
-          <Crest logo={brand.logo} size={46} tone="light" />
+          <Crest logo={brand.logo} name={brand.school?.name} size={46} tone="light" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Heading numberOfLines={2}>{brand.school?.name || profile?.school?.name || 'Your school'}</Heading>
             {brand.school?.motto ? <Muted numberOfLines={1}>{brand.school.motto}</Muted> : null}
@@ -144,7 +128,7 @@ export default function Account() {
         </View>
         <KeyValue items={[
           { label: 'Address', value: brand.school?.address },
-          { label: online ? 'Connected to' : 'This machine', value: online ? 'The school portal, over the internet' : host },
+          { label: 'Connected', value: online ? 'Over the internet' : `On the school network (${String(host || '').replace(/^https?:\/\//, '')})` },
         ]} />
         <View style={{ marginTop: spacing.md }}>
           <ContactSchool variant="subtle" title="Message the school office" icon="whatsapp" full />
@@ -220,11 +204,3 @@ export default function Account() {
     </Screen>
   );
 }
-
-const styles = {
-  head: { borderRadius: radius.lg, padding: spacing.xl, overflow: 'hidden' },
-  headGlow: {
-    position: 'absolute', right: -70, top: -90, width: 250, height: 250,
-    borderRadius: 125, backgroundColor: 'rgba(255,255,255,0.08)',
-  },
-};

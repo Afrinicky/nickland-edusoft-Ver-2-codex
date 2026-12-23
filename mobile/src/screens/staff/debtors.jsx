@@ -70,7 +70,7 @@ function DebtorsScreen() {
                 { key: 'class_name', label: 'Class', width: layout.isDesktop ? 150 : undefined },
                 {
                   key: 'balance', label: 'Owing', align: 'right', width: 130,
-                  render: (r) => <Text style={{ ...type.small, fontWeight: '800', color: colors.danger, fontVariant: ['tabular-nums'] }}>
+                  render: (r) => <Text style={{ ...type.small, fontWeight: '700', color: colors.danger, fontVariant: ['tabular-nums'] }}>
                     {money(r.balance)}
                   </Text>,
                 },

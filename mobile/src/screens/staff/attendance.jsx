@@ -29,6 +29,7 @@ import {
 import { ClassPicker, DateStepper, useOfficeClasses, todayISO } from '../../pickers';
 import { useLayout } from '../../responsive';
 import { colors, palette, spacing, radius, type } from '../../theme';
+import { dateLabel } from '../../dash';
 
 // The office PC's list, in the office PC's order — see electron/ipc/_attendance.js,
 // which is what actually enforces it. Late and Absent both ask why.
@@ -120,8 +121,8 @@ function AttendanceScreen() {
       }));
       const r = await api.markAttendance(token, date, payload);
       setSaved(mode === 'cloud'
-        ? `Register for ${date} saved on this device and queued — it reaches the school when its computer next syncs.`
-        : `Register saved — ${r.saved} pupil${r.saved === 1 ? '' : 's'} recorded for ${date}.`);
+        ? `Register for ${dateLabel(date)} saved on this device and queued — it reaches the school when its computer next syncs.`
+        : `Register saved — ${r.saved} pupil${r.saved === 1 ? '' : 's'} recorded for ${dateLabel(date)}.`);
       setDirty(false);
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }
@@ -170,8 +171,8 @@ function AttendanceScreen() {
                     <View style={{ flexDirection: 'row', gap: 8, marginBottom: spacing.md }}>
                       {counts.map(c => (
                         <View key={c.key} style={{ flex: 1, backgroundColor: c.soft, borderRadius: radius.sm + 2, padding: 10 }}>
-                          <Text style={{ color: c.color, fontWeight: '800', fontSize: 20, fontVariant: ['tabular-nums'] }}>{c.n}</Text>
-                          <Text style={{ color: c.color, fontWeight: '700', fontSize: 11.5 }}>{c.label}</Text>
+                          <Text style={{ color: c.color, fontWeight: '700', fontSize: 20, fontVariant: ['tabular-nums'] }}>{c.n}</Text>
+                          <Text style={{ color: c.color, fontWeight: '700', fontSize: 12 }}>{c.label}</Text>
                         </View>
                       ))}
                     </View>
@@ -245,7 +246,7 @@ function AttendanceScreen() {
                       style={{ marginTop: spacing.md, marginBottom: 0 }}
                     />
                     <Button
-                      title={saving ? 'Saving…' : `Save register for ${date}`}
+                      title={saving ? 'Saving…' : `Save register for ${dateLabel(date)}`}
                       onPress={save} busy={saving} size="lg" style={{ marginTop: spacing.sm }}
                     />
                   </Card>

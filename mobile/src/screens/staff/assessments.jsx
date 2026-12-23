@@ -15,6 +15,7 @@ import { api } from '../../api';
 import {
   Screen, Card, Section, Heading, Muted, Micro, Button, Badge, Sheet, Field,
   ErrorNote, Flash, InfoNote, Skeleton, EmptyState, Grid, StatCard, PendingBadge, Select,
+  useEmbedded,
 } from '../../ui';
 import { ClassPicker, SubjectPicker, useClasses, useSubjects } from '../../pickers';
 import { useLayout, pageWidth } from '../../responsive';
@@ -25,6 +26,7 @@ const TYPES = ['Assignment', 'Class Test', 'Quiz', 'Project', 'Mid-Term'];
 function AssessmentsScreen() {
   const { token, mode, profile } = useAuth();
   const layout = useLayout();
+  const embedded = useEmbedded();
   const { classes, error: classError } = useClasses(token);
 
   const [classId, setClassId] = useState(null);
@@ -132,7 +134,7 @@ function AssessmentsScreen() {
     <Screen variant="full" padded={false} refreshControl={
       <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />
     }>
-      <View style={[{ padding: layout.gutter, gap: spacing.md }, columns.length > 2 ? null : pageWidth(layout)]}>
+      <View style={[{ padding: embedded ? 0 : layout.gutter, gap: spacing.md }, columns.length > 2 ? null : pageWidth(layout)]}>
         <ErrorNote message={classError} />
 
         <Card>
@@ -191,7 +193,7 @@ function AssessmentsScreen() {
                     <View style={{ width: layout.isPhone ? 150 : 240 }}><Micro>Pupil</Micro></View>
                     {columns.map(c => (
                       <View key={c.id} style={{ width: 86, alignItems: 'center' }}>
-                        <Text numberOfLines={1} style={{ ...type.micro, color: colors.muted, textTransform: 'uppercase' }}>
+                        <Text numberOfLines={1} style={{ ...type.micro, color: colors.muted, textTransform: 'capitalize' }}>
                           {c.assessment_type}
                         </Text>
                         <Muted>/{c.max_marks}</Muted>
@@ -233,7 +235,7 @@ function AssessmentsScreen() {
                         );
                       })}
                       <View style={{ width: 78, alignItems: 'center' }}>
-                        <Text style={{ ...type.small, fontWeight: '800', color: colors.primary, fontVariant: ['tabular-nums'] }}>
+                        <Text style={{ ...type.small, fontWeight: '700', color: colors.primary, fontVariant: ['tabular-nums'] }}>
                           {totalFor(s)}/{totalMax}
                         </Text>
                       </View>

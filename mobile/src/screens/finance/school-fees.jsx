@@ -192,15 +192,15 @@ export default function SchoolFees() {
                 render: (r) => cedis(r.total_billed ?? r.billed) },
               { key: 'total_paid', label: 'Paid', align: 'right', width: 120,
                 render: (r) => (
-                  <Text style={{ ...type.small, color: '#15803D', fontVariant: ['tabular-nums'] }}>
+                  <Text style={{ ...type.small, color: colors.text, fontVariant: ['tabular-nums'] }}>
                     {cedis(r.total_paid ?? r.paid)}
                   </Text>
                 ) },
               { key: 'balance', label: 'Balance', align: 'right', width: 120,
                 render: (r) => (
                   <Text style={{
-                    ...type.small, fontWeight: '800',
-                    color: (r.balance || 0) > 0 ? colors.danger : '#15803D',
+                    ...type.small, fontWeight: '700',
+                    color: (r.balance || 0) > 0 ? colors.text : colors.muted,
                     fontVariant: ['tabular-nums'],
                   }}>{cedis(r.balance ?? r.amount_owed)}</Text>
                 ) },
@@ -515,7 +515,7 @@ function BillBuilder({ term, classes, amending, onClose, onDone }) {
                   marginTop: spacing.md, padding: spacing.md, borderRadius: 8,
                   backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: colors.warning,
                 }}>
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.warning }}>
+                  <Text style={{ ...type.small, fontWeight: '700', color: colors.warning }}>
                     This replaces the term's existing school fees bill.
                   </Text>
                   <Text style={{ ...type.small, color: colors.warning, marginTop: 4 }}>
@@ -534,7 +534,7 @@ function BillBuilder({ term, classes, amending, onClose, onDone }) {
               marginTop: spacing.md, padding: spacing.md, borderRadius: 8,
               backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: colors.warning,
             }}>
-              <Text style={{ ...type.small, fontWeight: '800', color: colors.warning }}>
+              <Text style={{ ...type.small, fontWeight: '700', color: colors.warning }}>
                 A school fees bill already exists for this term
               </Text>
               <Text style={{ ...type.small, color: colors.warning, marginVertical: 6 }}>{clash.error}</Text>

@@ -65,7 +65,7 @@ export default function Notices() {
               <Card key={a.id}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>{a.title}</Text>
+                    <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>{a.title}</Text>
                     <Text style={{ ...type.small, color: colors.textSoft, marginTop: 4 }}>{a.body}</Text>
                     <Muted style={{ marginTop: 6 }}>
                       {[a.created_by_name, shortDate(a.created_at)].filter(Boolean).join(' · ')}

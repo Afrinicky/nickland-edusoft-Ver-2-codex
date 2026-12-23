@@ -13,12 +13,13 @@ import { RequireModule } from '../../guard';
 import { api } from '../../api';
 import {
   Screen, Card, Section, Heading, Muted, Micro, Button, Badge, Sheet, Field, TextArea,
-  ErrorNote, Flash, InfoNote, Skeleton, EmptyState, ListRow, Select, Fab,
+  ErrorNote, Flash, InfoNote, Skeleton, EmptyState, ListRow, Select,
   Grid, StatCard, SegmentedControl, PendingBadge,
 } from '../../ui';
 import { ClassPicker, SubjectPicker, useClasses, useSubjects, todayISO } from '../../pickers';
 import { useLayout } from '../../responsive';
 import { colors, palette, spacing, radius, type } from '../../theme';
+import { dateLabel } from '../../dash';
 
 const SUBMISSION = [
   { key: 'submitted', label: 'Done', tone: 'success' },
@@ -149,7 +150,7 @@ function HomeworkScreen() {
           <Section
             title={showAll ? 'Everything set this term' : 'Current homework'}
             icon="book"
-            action={canEdit && !layout.isPhone
+            action={canEdit && rows.length
               ? <Button size="sm" title="Set homework" icon="plus" onPress={() => setComposing(true)} full={false} />
               : null}
           >
@@ -163,14 +164,14 @@ function HomeworkScreen() {
                 key={h.id ?? `pending-${i}`}
                 icon="book" iconTone={h.due_date && h.due_date < todayISO() ? 'warning' : 'primary'}
                 title={h.title}
-                subtitle={[h.subject_name, h.due_date ? `Due ${h.due_date}` : null, h.max_marks ? `${h.max_marks} marks` : null]
+                subtitle={[h.subject_name, h.due_date ? `Due ${dateLabel(h.due_date)}` : null, h.max_marks ? `${h.max_marks} marks` : null]
                   .filter(Boolean).join(' · ')}
                 badge={h.pending ? <PendingBadge /> : null}
-                right={h.id && canEdit ? (
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                actions={h.id && canEdit ? (
+                  <>
                     <Button size="sm" variant="subtle" title="Mark" onPress={() => openMarking(h)} full={false} />
                     {canDelete ? <Button size="sm" variant="ghost" title="Withdraw" onPress={() => withdraw(h)} full={false} /> : null}
-                  </View>
+                  </>
                 ) : null}
                 meta={(h.submitted_count || h.missing_count || h.marked_count) ? (
                   <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
@@ -186,8 +187,6 @@ function HomeworkScreen() {
         </>
       )}
 
-      {canEdit && classId ? <Fab label="Set homework" onPress={() => setComposing(true)} /> : null}
-
       {/* Setting one */}
       <Sheet
         visible={composing} onClose={() => setComposing(false)} title="Set homework"
@@ -201,8 +200,7 @@ function HomeworkScreen() {
           placeholder="e.g. Fractions, exercise 4" autoCapitalize="sentences" />
         <TextArea label="What to do" value={form.description} onChangeText={v => setForm(f => ({ ...f, description: v }))}
           placeholder="Instructions for the pupils" numberOfLines={4} />
-        <Field label="Due date" value={form.dueDate} onChangeText={v => setForm(f => ({ ...f, dueDate: v }))}
-          placeholder="YYYY-MM-DD" icon="calendar" maxLength={10} />
+        <Field label="Due date" value={form.dueDate} onChangeText={v => setForm(f => ({ ...f, dueDate: v }))} date />
         <Field label="Total marks (optional)" value={form.maxMarks}
           onChangeText={v => setForm(f => ({ ...f, maxMarks: v.replace(/[^0-9]/g, '') }))}
           keyboardType="numeric" placeholder="Leave empty for ungraded"

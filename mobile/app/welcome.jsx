@@ -12,7 +12,8 @@
 import React, { useCallback } from 'react';
 import { View, Text } from 'react-native';
 import { router } from 'expo-router';
-import { useBranding } from '../src/brand';
+import { useLayout } from '../src/responsive';
+import { useBranding, useSkin } from '../src/brand';
 import { storage } from '../src/storage';
 import { SEEN_KEY } from './index';
 import { Button, Crest } from '../src/ui';
@@ -21,6 +22,8 @@ import { colors, type, spacing } from '../src/theme';
 
 export default function Welcome() {
   const brand = useBranding();
+  const layout = useLayout();
+  useSkin(layout.isDesktop ? 'desk' : 'app');
   const school = brand.school?.name;
 
   const done = useCallback(async () => {
@@ -38,16 +41,16 @@ export default function Welcome() {
     }}>
       <Appear distance={14}>
         <View style={{ alignItems: 'center', gap: spacing.lg, maxWidth: 360 }}>
-          <Crest logo={brand.logo} size={80} />
+          <Crest logo={brand.logo} name={school || 'Nickland Edusoft'} size={80} />
           <View style={{ alignItems: 'center', gap: 6 }}>
             <Text numberOfLines={3} style={{
-              ...type.title, fontSize: 26, color: colors.text, textAlign: 'center',
+              ...type.title, fontSize: 26, lineHeight: 32, color: colors.text, textAlign: 'center',
             }}>{school || 'Nickland Edusoft'}</Text>
             <Text style={{ ...type.body, color: colors.muted, textAlign: 'center' }}>
-              Staff and parents, same app.
+              Registers, marks, fees and messages in one place.
             </Text>
           </View>
-          <View style={{ alignSelf: 'stretch', marginTop: spacing.sm }}>
+          <View style={{ alignSelf: 'center', width: 280, maxWidth: '100%', marginTop: spacing.sm }}>
             <Button title="Continue" onPress={done} size="lg" />
           </View>
         </View>

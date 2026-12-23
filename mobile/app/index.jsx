@@ -80,10 +80,9 @@ export function Splash({ logo, school }) {
         opacity: rise,
         transform: reduced ? undefined : [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
       }}>
-        <Crest logo={logo} size={92} />
+        <Crest logo={logo} name={school || 'Nickland Edusoft'} size={80} />
         <View style={{ alignItems: 'center', gap: 5 }}>
           <Text numberOfLines={2} style={styles.name}>{school || 'Nickland Edusoft'}</Text>
-          <Text style={styles.tag}>Attendance · Marks · Reports · Canteen</Text>
         </View>
       </Animated.View>
 
@@ -103,8 +102,7 @@ const styles = {
     flex: 1, alignItems: 'center', justifyContent: 'center',
     padding: spacing.xl, gap: spacing.xxl, backgroundColor: colors.bg,
   },
-  name: { ...type.title, color: colors.text, fontSize: 24, textAlign: 'center', maxWidth: 320 },
-  tag: { ...type.small, color: colors.muted, fontWeight: '600', letterSpacing: 0.2 },
+  name: { ...type.title, color: colors.text, fontSize: 24, lineHeight: 30, textAlign: 'center', maxWidth: 320 },
   track: {
     width: 148, height: 4, borderRadius: 4,
     backgroundColor: colors.border, overflow: 'hidden',

@@ -18,7 +18,7 @@
 // button — plus one quiet line for the two people the button cannot help: the
 // teacher who has forgotten a password, and the parent who has no account yet.
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Platform } from 'react-native';
+import { ScrollView, View, Text, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../src/auth';
 import { landingHref } from '../src/modules';
@@ -27,9 +27,9 @@ import {
   Card, Title, Muted, Field, Button, IconButton, ErrorNote, InfoNote, Crest,
 } from '../src/ui';
 import { Appear } from '../src/motion';
-import { useBranding } from '../src/brand';
+import { useBranding, useSkin } from '../src/brand';
 import { useLayout } from '../src/responsive';
-import { colors, spacing, shadow, type } from '../src/theme';
+import { colors, spacing, type } from '../src/theme';
 
 // Shown in the desktop's paired-devices list, so it should read like the thing
 // the person is actually holding.
@@ -38,6 +38,8 @@ const DEVICE = Platform.OS === 'web' ? 'web browser' : Platform.OS + ' app';
 export default function Login() {
   const { signIn } = useAuth();
   const layout = useLayout();
+  // The same colours the school will be in once they are through the door.
+  useSkin(layout.isDesktop ? 'desk' : 'app');
   const brand = useBranding();
   // Whose sign-in page this is. A parent opening a link should recognise their
   // child's school immediately; falling back to the product's own name is for
@@ -119,9 +121,10 @@ export default function Login() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <View style={{
-        flex: 1, justifyContent: 'center', alignItems: 'center',
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.bg }} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{
+        flexGrow: 1, justifyContent: 'center', alignItems: 'center',
         paddingHorizontal: spacing.lg, paddingVertical: spacing.xl,
       }}>
         <View style={{ width: '100%', maxWidth: 400 }}>
@@ -129,19 +132,19 @@ export default function Login() {
           {/* The school, quietly. A crest and a name — no motto, no address,
               no strapline. The person already knows where they are. */}
           <View style={{ alignItems: 'center', marginBottom: spacing.lg, gap: 10 }}>
-            <Crest logo={brand.logo} size={56} />
+            <Crest logo={brand.logo} name={schoolName} size={60} />
             <Text numberOfLines={2} style={{
-              ...type.heading, color: colors.text, textAlign: 'center',
+              ...type.heading, fontSize: 18, lineHeight: 24, color: colors.text, textAlign: 'center',
             }}>{schoolName}</Text>
           </View>
 
           <Appear distance={12}>
-            <Card style={layout.isDesktop ? shadow.raised : null}>
+            <Card style={layout.isPhone ? null : { padding: 28 }}>
               <View style={{ gap: spacing.md }}>
 
                 {stage === 'signin' && (
                   <>
-                    <Title style={{ fontSize: 24 }}>Welcome back</Title>
+                    <Title>Sign in</Title>
                     <InfoNote message={notice} />
                     <Field
                       label="Username, phone or email"
@@ -182,18 +185,14 @@ export default function Login() {
                       flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
                       gap: spacing.md, marginTop: 2,
                     }}>
-                      <TouchableOpacity onPress={() => goto('forgot')} accessibilityRole="button">
-                        <Text style={{ ...type.small, color: colors.textSoft, fontWeight: '600' }}>
-                          Forgot password
-                        </Text>
-                      </TouchableOpacity>
+                      <Button title="Forgot password?" variant="ghost" size="sm" full={false} onPress={() => goto('forgot')} />
                     </View>
                   </>
                 )}
 
                 {(stage === 'forgot' || stage === 'claim') && (
                   <>
-                    <Title style={{ fontSize: 24 }}>
+                    <Title>
                       {stage === 'forgot' ? 'Forgot password' : 'New password'}
                     </Title>
                     <Muted>
@@ -217,11 +216,9 @@ export default function Login() {
                       onPress={stage === 'forgot' ? askForReset : redeemCode} busy={busy} size="lg"
                     />
                     <View style={{ alignItems: 'center' }}>
-                      <TouchableOpacity onPress={() => goto(stage === 'forgot' ? 'claim' : 'forgot')} accessibilityRole="button">
-                        <Text style={{ ...type.small, color: colors.textSoft, fontWeight: '600' }}>
-                          {stage === 'forgot' ? 'I already have a code' : 'I need a code'}
-                        </Text>
-                      </TouchableOpacity>
+                      <Button title={stage === 'forgot' ? 'I already have a code' : 'I need a code'}
+                        variant="ghost" size="sm" full={false}
+                        onPress={() => goto(stage === 'forgot' ? 'claim' : 'forgot')} />
                     </View>
                     <BackToSignIn onPress={() => goto('signin')} />
                   </>
@@ -231,17 +228,14 @@ export default function Login() {
             </Card>
           </Appear>
         </View>
-      </View>
-    </View>
+    </ScrollView>
   );
 }
 
 function BackToSignIn({ onPress }) {
   return (
     <View style={{ alignItems: 'center' }}>
-      <TouchableOpacity onPress={onPress} accessibilityRole="button">
-        <Text style={{ ...type.small, color: colors.muted, fontWeight: '600' }}>Back to sign in</Text>
-      </TouchableOpacity>
+      <Button title="Back to sign in" variant="ghost" size="sm" full={false} onPress={onPress} />
     </View>
   );
 }

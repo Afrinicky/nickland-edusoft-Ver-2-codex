@@ -11,9 +11,9 @@ import { View, Text, RefreshControl } from 'react-native';
 import { useAuth } from '../../auth';
 import { api, money } from '../../api';
 import {
-  Screen, Card, Section, Title, Heading, Body, Muted, Micro, Button, Badge, Sheet,
+  Screen, Card, Section, Title, Heading, Body, Muted, Button, Badge, Sheet,
   Field, TextArea, Select, ErrorNote, Flash, InfoNote, Skeleton, EmptyState,
-  ListRow, Grid, StatCard, KeyValue, Divider, Gradient, Avatar, SegmentedControl,
+  ListRow, Grid, StatCard, KeyValue, Divider, Avatar, SegmentedControl,
   DataTable, PendingBadge, Tabs, Toolbar, Crest,
 } from '../../ui';
 import { useBranding } from '../../brand';
@@ -21,7 +21,8 @@ import { PrintButton, ContactSchool } from '../../actions';
 import { staffProfileHtml } from '../../print';
 import { Meter } from '../../charts';
 import { useLayout } from '../../responsive';
-import { colors, palette, gradients, spacing, radius, shadow, type } from '../../theme';
+import { colors, palette, spacing, type } from '../../theme';
+import { dateLabel } from '../../dash';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
@@ -128,42 +129,36 @@ export default function MyWork() {
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <Flash success={saved} onClear={() => setSaved(null)} />
 
-      <Gradient colors={gradients.brand} angle={140} style={[{ borderRadius: radius.lg, padding: spacing.xl }, shadow.raised]}>
-        <View style={{ flexDirection: layout.isPhone ? 'column' : 'row', alignItems: layout.isPhone ? 'flex-start' : 'center', gap: spacing.lg }}>
-          {/* The teacher's own photograph, from the school's staff record.
-              It was on the desktop all along and never reached the app. */}
-          <Avatar name={profile?.user?.full_name || s.name} photo={s.photo || profile?.photo}
-            size={layout.isPhone ? 56 : 68} tone="chrome" ring />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ color: '#fff', fontSize: layout.isPhone ? 21 : 25, fontWeight: '800', letterSpacing: -0.5 }}>
-              {profile?.user?.full_name || s.name}
-            </Text>
-            <Text style={{ color: 'rgba(255,255,255,0.72)', fontSize: 13.5, fontWeight: '600', marginTop: 3 }}>
-              {[s.designation || hr.designation, s.staff_number, s.role].filter(Boolean).join(' · ')}
-            </Text>
+      <Card>
+        <View style={{ flexDirection: layout.isPhone ? 'column' : 'row', alignItems: layout.isPhone ? 'stretch' : 'center', gap: spacing.lg }}>
+          <View style={{ flex: layout.isPhone ? undefined : 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+            {/* The teacher's own photograph, from the school's staff record.
+                It was on the desktop all along and never reached the app. */}
+            <Avatar name={profile?.user?.full_name || s.name} photo={s.photo || profile?.photo} size={56} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Title numberOfLines={2}>{profile?.user?.full_name || s.name}</Title>
+              <Muted style={{ marginTop: 2 }}>
+                {[s.designation || hr.designation, s.staff_number].filter(Boolean).join(' · ')}
+              </Muted>
+            </View>
           </View>
-          <View style={{
-            backgroundColor: 'rgba(255,255,255,0.10)', borderRadius: radius.md, padding: spacing.md,
-            borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', minWidth: 160,
-          }}>
-            <Micro style={{ color: 'rgba(255,255,255,0.65)' }}>{clockedIn ? 'On duty since' : 'Not clocked in'}</Micro>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 20, marginTop: 2, fontVariant: ['tabular-nums'] }}>
-              {clockedIn ? String(clockedIn).slice(0, 5) : '—:—'}
-            </Text>
-            {clockedOut
-              ? <Muted style={{ color: 'rgba(255,255,255,0.6)', marginTop: 2 }}>Left at {String(clockedOut).slice(0, 5)}</Muted>
-              : <Button
-                  size="sm" variant={clockedIn ? 'outline' : 'gold'}
-                  title={clockedIn ? 'Clock out' : 'Clock in'} busy={clocking}
-                  onPress={() => punch(clockedIn ? 'out' : 'in')}
-                  style={clockedIn ? { borderColor: 'rgba(255,255,255,0.4)', marginTop: 8 } : { marginTop: 8 }}
-                />}
-            {today?.pending ? <View style={{ marginTop: 6 }}><PendingBadge label="Queued" /></View> : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.lg, justifyContent: 'space-between' }}>
+            <View>
+              <Muted>{clockedOut ? `Left at ${String(clockedOut).slice(0, 5)}` : clockedIn ? 'On duty since' : 'Today'}</Muted>
+              <Text style={{ ...type.heading, color: colors.text, fontVariant: ['tabular-nums'] }}>
+                {clockedIn ? String(clockedIn).slice(0, 5) : 'Not clocked in'}
+              </Text>
+              {today?.pending ? <View style={{ marginTop: 4 }}><PendingBadge label="Queued" /></View> : null}
+            </View>
+            {clockedOut ? null : (
+              <Button variant={clockedIn ? 'outline' : 'primary'} icon="clock"
+                title={clockedIn ? 'Clock out' : 'Clock in'} busy={clocking}
+                onPress={() => punch(clockedIn ? 'out' : 'in')} />
+            )}
           </View>
         </View>
-      </Gradient>
+      </Card>
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
         <Tabs
           value={tab} onChange={setTab}
           options={[
@@ -174,7 +169,6 @@ export default function MyWork() {
             { value: 'pay', label: 'Payslips', icon: 'wallet' },
           ]}
         />
-      </Card>
 
       {tab === 'me' && (
         <>
@@ -188,9 +182,9 @@ export default function MyWork() {
               { label: 'Designation', value: s.designation || hr.designation },
               { label: 'Role', value: s.role },
               { label: 'Status', value: s.status },
-              { label: 'Date engaged', value: s.hire_date },
+              { label: 'Date engaged', value: s.hire_date ? dateLabel(s.hire_date) : null },
               { label: 'Gender', value: s.gender },
-              { label: 'Date of birth', value: s.date_of_birth },
+              { label: 'Date of birth', value: s.date_of_birth ? dateLabel(s.date_of_birth) : null },
               { label: 'Qualification', value: s.qualification },
               { label: 'Specialisation', value: s.specialization },
               { label: 'SSNIT number', value: s.ssnit_number },
@@ -309,7 +303,7 @@ export default function MyWork() {
                 key={l.id ?? `queued-${i}`}
                 icon="calendar" iconTone={l.status === 'approved' ? 'success' : l.status === 'rejected' ? 'danger' : 'warning'}
                 title={`${l.leave_type} — ${l.days_requested} day${l.days_requested === 1 ? '' : 's'}`}
-                subtitle={`${l.start_date} to ${l.end_date}`}
+                subtitle={`${dateLabel(l.start_date)} to ${dateLabel(l.end_date)}`}
                 badge={l.pending ? <PendingBadge /> : <Badge tone={LEAVE_TONE[l.status] || 'neutral'} label={l.status} />}
                 meta={l.reviewer_notes ? <Muted numberOfLines={2}>Reviewer: {l.reviewer_notes}</Muted> : null}
               />
@@ -328,7 +322,7 @@ export default function MyWork() {
               icon="wallet" iconTone="success"
               title={`${MONTHS[(p.month || 1) - 1]} ${p.year}`}
               subtitle={[p.payment_method, p.payment_date].filter(Boolean).join(' · ')}
-              right={<Text style={{ ...type.body, fontWeight: '800', color: colors.success }}>{money(p.actual_amount_paid || p.net_salary)}</Text>}
+              right={<Text style={{ ...type.body, fontWeight: '700', color: colors.success }}>{money(p.actual_amount_paid || p.net_salary)}</Text>}
               onPress={() => setPayslip(p)}
             />
           ))}
@@ -348,10 +342,8 @@ export default function MyWork() {
           icon="calendar" title="Kind of leave" placeholder="Choose a kind"
           options={LEAVE_TYPES.map(t => ({ value: t, label: t }))}
         />
-        <Field label="From" value={form.startDate} onChangeText={v => setForm(f => ({ ...f, startDate: v }))}
-          placeholder="YYYY-MM-DD" icon="calendar" maxLength={10} />
-        <Field label="To" value={form.endDate} onChangeText={v => setForm(f => ({ ...f, endDate: v }))}
-          placeholder="YYYY-MM-DD" icon="calendar" maxLength={10} />
+        <Field label="From" value={form.startDate} onChangeText={v => setForm(f => ({ ...f, startDate: v }))} date />
+        <Field label="To" value={form.endDate} onChangeText={v => setForm(f => ({ ...f, endDate: v }))} date />
         <TextArea label="Why" value={form.justification} numberOfLines={4}
           onChangeText={v => setForm(f => ({ ...f, justification: v }))}
           placeholder="What the leave is for" />

@@ -114,7 +114,7 @@ export default function OnlinePayments() {
                   <Card key={it.id}>
                     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm }}>
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text numberOfLines={1} style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+                        <Text numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>
                           {it.student_name}
                         </Text>
                         <Muted numberOfLines={1}>
@@ -129,7 +129,7 @@ export default function OnlinePayments() {
                         <Muted>{shortDate(it.created_at)}</Muted>
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                        <Text style={{ ...type.body, fontWeight: '800', fontVariant: ['tabular-nums'],
+                        <Text style={{ ...type.body, fontWeight: '700', fontVariant: ['tabular-nums'],
                                        color: colors.text }}>{cedis(it.amount)}</Text>
                         <Badge label={gateway ? 'Gateway' : 'Declared'} tone={gateway ? 'success' : 'warning'} />
                         {it.receipt_number ? <Muted>{it.receipt_number}</Muted> : null}

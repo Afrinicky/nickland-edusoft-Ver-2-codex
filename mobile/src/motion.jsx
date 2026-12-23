@@ -26,7 +26,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, View, AccessibilityInfo } from 'react-native';
-import { motion } from './theme';
+import { motion, colors } from './theme';
 
 // cubic-bezier(0.16, 1, 0.3, 1) — the curve the desktop CSS uses, so the two
 // surfaces decelerate identically.
@@ -80,7 +80,7 @@ export function useReducedMotion() {
  */
 export function Appear({
   children, delay = 0, distance = 10, from = 'up',
-  duration = motion.medium, style, ...rest
+  duration = motion.medium, style, fill, ...rest
 }) {
   const reduced = useReducedMotion();
   const t = useRef(new Animated.Value(0)).current;
@@ -138,7 +138,8 @@ export function AppearList({ children, delay = 0, step = motion.stagger, from = 
  * a bounce. 0.975 is deliberately almost invisible — you feel it rather than
  * watch it.
  */
-export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...rest }) {
+export function Press({ children, onPress, disabled, scaleTo = 0.985, style, hover, fill, ...rest }) {
+  const [over, setOver] = useState(false);
   const reduced = useReducedMotion();
   const s = useRef(new Animated.Value(1)).current;
 
@@ -148,8 +149,15 @@ export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...
     }).start();
   }, [s]);
 
+  // `hover` tints the whole row under a mouse. `fill` lets the wrapper stretch
+  // to the height of the row it is in, so cards side by side end together.
+  const lit = hover ? {
+    onHoverIn: () => setOver(true), onHoverOut: () => setOver(false),
+  } : null;
+  const inner = [fill && { flexGrow: 1 }, over && { backgroundColor: colors.borderSoft, borderRadius: 6 }];
+
   if (reduced || disabled) {
-    return <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} style={style} {...rest}>{children}</Pressable>;
+    return <Pressable onPress={disabled ? undefined : onPress} disabled={disabled} style={[style, ...inner]} {...lit} {...rest}>{children}</Pressable>;
   }
 
   return (
@@ -158,9 +166,10 @@ export function Press({ children, onPress, disabled, scaleTo = 0.975, style, ...
       onPressIn={() => to(scaleTo, 90)}
       onPressOut={() => to(1, 260)}
       style={style}
+      {...lit}
       {...rest}
     >
-      <Animated.View style={{ transform: [{ scale: s }] }}>{children}</Animated.View>
+      <Animated.View style={[{ transform: [{ scale: s }] }, ...inner]}>{children}</Animated.View>
     </Pressable>
   );
 }

@@ -12,18 +12,16 @@
 // "upgrade to see this" — a school's system is not a shop.
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors, type, spacing, radius, shadow, motion } from '../../src/theme';
 import { useLayout } from '../../src/responsive';
 import { Icon } from '../../src/icons';
 import { Press, Appear } from '../../src/motion';
 import { useAuth } from '../../src/auth';
-import { useBranding } from '../../src/brand';
 import { useModules } from '../../src/appshell';
 import MyDay from '../../src/screens/staff/index';
 import { firstName } from '../../src/api';
-import { Crest } from '../../src/ui';
 
 export default function Home() {
   const layout = useLayout();
@@ -49,7 +47,6 @@ function ModuleGrid({ welcome = false }) {
   const router = useRouter();
   const layout = useLayout();
   const { profile } = useAuth();
-  const brand = useBranding();
   const { items } = useModules();
 
   // Home itself is not a card on Home, and neither is Account — a grid whose
@@ -58,28 +55,25 @@ function ModuleGrid({ welcome = false }) {
   const cards = items.filter(m => m.key !== 'home' && m.key !== 'account');
   const who = firstName(profile?.user?.full_name || '', 'there');
 
-  // The installed application lays the grid out in five columns capped at
-  // 1100px and centres it in the window. Cards that grow to fill a 27-inch
+  // The installed application lays the grid out in columns capped at
+  // 1120px and centres it in the window. Cards that grow to fill a 27-inch
   // monitor stop looking like a menu and start looking like a wall.
-  const columns = layout.isDesktop ? 5 : layout.isTablet ? 3 : 2;
+  const columns = layout.isDesktop ? 4 : layout.isTablet ? 4 : 3;
 
   return (
     <View style={{ width: '100%' }}>
       {welcome ? (
         <View style={styles.hero}>
-          {!layout.isDesktop ? <Crest logo={brand.logo} size={54} /> : null}
-          <Text style={[styles.welcome, layout.isDesktop && { fontSize: 28 }]}>
-            Welcome, {who}!
-          </Text>
+          <Text accessibilityRole="header" aria-level={1} style={styles.welcome}>Welcome, {who}</Text>
           <Text style={styles.ask}>What would you like to do today?</Text>
         </View>
       ) : (
-        <Text style={styles.sectionTitle}>Everything you can open</Text>
+        <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>All modules</Text>
       )}
 
       <View style={[styles.grid, layout.isDesktop && styles.gridWide]}>
         {cards.map((m, i) => (
-          <Appear key={m.key} delay={Math.min(i, 8) * motion.stagger} distance={12}
+          <Appear key={m.key} delay={Math.min(i, 8) * motion.stagger} distance={6}
                   style={cellStyle(columns, layout.isDesktop)}>
             <ModuleCard module={m} compact={!layout.isDesktop}
                         onPress={() => router.push(m.href)} />
@@ -109,89 +103,74 @@ function ModuleGrid({ welcome = false }) {
 // One cell of the grid. `flexBasis` rather than a fixed width so the last row
 // of a short grid lines up with the rows above it instead of centring itself.
 function cellStyle(columns, isDesktop) {
-  if (!isDesktop) return null;
-  return { flexGrow: 0, flexShrink: 0, flexBasis: `${100 / columns}%`, padding: 10 };
+  return { flexGrow: 0, flexShrink: 0, flexBasis: `${100 / columns}%`, padding: isDesktop ? 7 : 4 };
 }
 
 /**
- * One tile: an icon in a disc, the module's name, and the desktop's own line
- * describing it.
+ * One way in: an icon, the module's name and, where there is a mouse and the
+ * room, a line saying what is behind it.
  *
- * The gold rule along the bottom edge is the installed app's; it appears on
- * hover as well as at rest, deepening rather than arriving, so a mouse moving
- * across the grid does not make eleven bars flash on and off.
+ * Set to the left like the list it is. Eleven centred columns of icon-over-
+ * title-over-text have no edge for an eye to run down.
  */
 function ModuleCard({ module, onPress, compact = false }) {
   const [hover, setHover] = React.useState(false);
   return (
     <Press
-      onPress={onPress} accessibilityRole="link" accessibilityLabel={module.label}
-      onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+      fill onPress={onPress} accessibilityRole="link" accessibilityLabel={module.label}
+      onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)} style={{ flexGrow: 1 }}
     >
       <View style={[styles.card, compact && styles.cardCompact, hover && styles.cardHover]}>
-        <View style={[styles.cardIcon, compact && styles.cardIconCompact, hover && styles.cardIconHover]}>
-          <Icon name={module.icon} size={compact ? 24 : 30} color={hover ? colors.primary : colors.textSoft} />
+        <View style={[styles.cardIcon, compact && styles.cardIconCompact]}>
+          <Icon name={module.icon} size={compact ? 24 : 22} color={colors.primary} />
         </View>
         {/* On a phone the short name: "Fees", not "Fees Management". Two
             words wrapping to two lines make a row of tiles ragged, and the
             sidebar and the bottom bar already use the short name. */}
-        <Text numberOfLines={2} style={styles.cardTitle}>
-          {compact ? (module.short || module.label) : module.label}
-        </Text>
-        {compact ? null : (
-          <Text numberOfLines={3} style={styles.cardSub}>{module.sub}</Text>
-        )}
-        <View style={[styles.cardRule, hover && styles.cardRuleOn]} />
+        <View style={compact ? null : { flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={2} style={[styles.cardTitle, compact && styles.cardTitleCompact]}>
+            {compact ? (module.short || module.label) : module.label}
+          </Text>
+          {compact ? null : <Text numberOfLines={2} style={styles.cardSub}>{module.sub}</Text>}
+        </View>
       </View>
     </Press>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', gap: 6, paddingTop: spacing.xl, paddingBottom: spacing.xxl },
-  welcome: { ...type.display, color: colors.primary, fontSize: 27, textAlign: 'center' },
-  ask: { ...type.body, color: colors.muted, fontSize: 16, textAlign: 'center' },
-  sectionTitle: { ...type.heading, color: colors.text, marginBottom: spacing.md },
+  hero: { width: '100%', maxWidth: 1106, marginHorizontal: 'auto', gap: 2, paddingTop: spacing.lg, paddingBottom: spacing.xl },
+  welcome: { ...type.display, color: colors.text },
+  ask: { ...type.body, color: colors.muted, fontSize: 16 },
+  sectionTitle: { ...type.heading, color: colors.text, marginBottom: spacing.sm },
 
-  grid: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg,
-    justifyContent: 'center',
-  },
-  // Five across, 1100 wide, centred — the installed application's `.hp-grid`.
-  // `gap` gives way to per-cell padding so a percentage basis still adds up.
-  gridWide: {
-    gap: 0, width: '100%', maxWidth: 1120, marginHorizontal: 'auto',
-    justifyContent: 'flex-start', marginLeft: 'auto', marginRight: 'auto',
-  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
+  // Four across, 1120 wide, centred. `gap` gives way to per-cell padding so a
+  // percentage basis still adds up.
+  gridWide: { width: '100%', maxWidth: 1120, marginLeft: 'auto', marginRight: 'auto' },
   copyright: {
     ...type.small, fontSize: 12, color: colors.muted, textAlign: 'center',
     marginTop: spacing.xxl, paddingBottom: spacing.lg,
   },
   card: {
-    width: '100%', minWidth: 176, minHeight: 196,
+    flexGrow: 1, flexDirection: 'row', gap: 14, minHeight: 112,
     backgroundColor: colors.card, borderRadius: radius.md,
-    borderWidth: 1, borderColor: colors.border,
-    paddingHorizontal: spacing.lg, paddingTop: spacing.xl, paddingBottom: spacing.lg,
-    alignItems: 'center', justifyContent: 'flex-start', gap: 6,
-    overflow: 'hidden', ...shadow.rest,
+    borderWidth: 1, borderColor: colors.border, padding: 18,
+    ...(Platform.OS === 'web' ? { transitionProperty: 'border-color, box-shadow', transitionDuration: '160ms' } : null),
   },
-  // On a phone: two to a row, and shorter — the tile is a way in, not a card
-  // to read. `sub` is dropped there rather than squeezed to one line.
-  cardCompact: { width: 156, minWidth: 0, minHeight: 132, paddingTop: spacing.lg },
+  cardCompact: {
+    flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+    gap: 8, minHeight: 92, paddingHorizontal: 6, paddingVertical: 12,
+  },
   cardHover: { borderColor: colors.primaryLine, ...shadow.raised },
   cardIcon: {
-    width: 68, height: 68, borderRadius: 34, marginBottom: 10,
-    backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center',
+    width: 40, height: 40, borderRadius: radius.control,
+    backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center',
   },
-  cardIconCompact: { width: 52, height: 52, borderRadius: 26, marginBottom: 6 },
-  cardIconHover: { backgroundColor: colors.primarySoft },
-  cardTitle: { ...type.heading, color: colors.text, textAlign: 'center', fontSize: 16.5 },
-  cardSub: { ...type.small, color: colors.muted, textAlign: 'center', lineHeight: 18 },
-  cardRule: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
-    backgroundColor: colors.accent, opacity: 0.55,
-  },
-  cardRuleOn: { opacity: 1 },
+  cardIconCompact: { width: 26, height: 26, backgroundColor: 'transparent' },
+  cardTitle: { ...type.heading, color: colors.text, fontSize: 15 },
+  cardTitleCompact: { ...type.small, fontWeight: '500', textAlign: 'center', lineHeight: 16 },
+  cardSub: { ...type.small, color: colors.muted, marginTop: 3 },
 
   none: {
     marginTop: spacing.xl, padding: spacing.xl, alignItems: 'center', gap: 6,

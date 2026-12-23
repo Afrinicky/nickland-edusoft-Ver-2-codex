@@ -65,7 +65,7 @@ export default function Approvals() {
                 <Card key={r.id}>
                   <View style={{ flexDirection: 'row', gap: spacing.sm }}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+                      <Text numberOfLines={1} style={{ ...type.body, fontWeight: '700', color: colors.text }}>
                         {r.staff_name}
                       </Text>
                       <Muted numberOfLines={1}>{[r.staff_number, r.role].filter(Boolean).join(' · ')}</Muted>
@@ -93,7 +93,7 @@ export default function Approvals() {
             <Section title="Lesson notes" icon="note" subtitle="Submitted for sign-off.">
               {notesList.map((n) => (
                 <Card key={n.id}>
-                  <Text numberOfLines={2} style={{ ...type.body, fontWeight: '800', color: colors.text }}>
+                  <Text numberOfLines={2} style={{ ...type.body, fontWeight: '700', color: colors.text }}>
                     {n.title || n.topic}
                   </Text>
                   <Muted numberOfLines={1}>

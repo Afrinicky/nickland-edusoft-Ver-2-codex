@@ -121,12 +121,12 @@ function StudentsFull({ d, router }) {
         <SectionCard title="Gender Distribution"
                      right={<Text style={styles.headNote}>Active students</Text>}>
           <View style={{ marginBottom: 14 }}>
-            <SplitRow color="#3B82F6" label="Male" count={m.male || 0} pct={m.male_pct || 0} />
-            <SplitRow color="#EC4899" label="Female" count={m.female || 0} pct={m.female_pct || 0} />
+            <SplitRow color={colors.primary} label="Male" count={m.male || 0} pct={m.male_pct || 0} />
+            <SplitRow color={colors.accent} label="Female" count={m.female || 0} pct={m.female_pct || 0} />
           </View>
           <SplitBar segments={[
-            { value: m.male || 0, color: '#3B82F6' },
-            { value: m.female || 0, color: '#EC4899' },
+            { value: m.male || 0, color: colors.primary },
+            { value: m.female || 0, color: colors.accent },
           ]} />
         </SectionCard>
       </DashRow>
@@ -237,7 +237,7 @@ export function StudentsRoll({ initialQuery = '' }) {
                               ...(classes || []).map(c => ({ label: c.name, value: String(c.id) }))]} />
           </View>
         </>}
-        right={<Badge tone="data" label={`${rows.length} on the roll`} />}
+        right={<Muted>{`${rows.length} on the roll`}</Muted>}
       />
 
       <Panel padded={false}>
@@ -262,11 +262,11 @@ function pupilColumns() {
         <Muted numberOfLines={1}>{r.index_number}</Muted>
       </View>
     ) },
-    { key: 'class_name', label: 'Class', width: 150 },
+    { key: 'class_name', label: 'Class', width: 150, phone: 'value' },
     { key: 'gender', label: 'Sex', width: 80 },
     { key: 'age', label: 'Age', align: 'right', width: 64,
       render: (r) => (r.age == null ? '—' : String(r.age)) },
-    { key: 'admission_date', label: 'Admitted', align: 'right', width: 116,
+    { key: 'admission_date', label: 'Admitted', align: 'right', width: 116, phone: 'hide',
       render: (r) => shortDate(r.admission_date) },
   ];
 }
@@ -365,7 +365,7 @@ export function StudentsStatus() {
                   </View>
                 ) },
               { key: 'go', label: '', width: 110, align: 'right',
-                render: () => (may ? <Muted>Change →</Muted> : null) },
+                render: () => (may ? <Text style={{ ...type.small, fontWeight: '600', color: colors.primary }}>Change</Text> : null) },
             ]}
             rows={rows} />
         </View>
@@ -403,7 +403,7 @@ const styles = {
     borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
   admissionName: { ...type.small, fontSize: 13, fontWeight: '600', color: colors.text },
-  admissionMeta: { ...type.small, fontSize: 11, color: colors.muted, marginTop: 2 },
+  admissionMeta: { ...type.small, fontSize: 12, color: colors.muted, marginTop: 2 },
   admissionDate: { ...type.small, fontSize: 12, color: colors.muted, flexShrink: 0 },
 
 };

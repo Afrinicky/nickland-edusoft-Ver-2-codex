@@ -189,7 +189,7 @@ export function deriveTokens(skinName = 'app', settings = {}) {
     'grad-chrome-a': chrome,
     'grad-chrome-b': lighten(primary, 0.06),
     'grad-brand-a': darken(primary, 0.12),
-    'grad-brand-b': lighten(primary, 0.18),
+    'grad-brand-b': primary,
     'grad-gold-a': darken(accent, 0.12),
     'grad-gold-b': lighten(accent, 0.22),
   };

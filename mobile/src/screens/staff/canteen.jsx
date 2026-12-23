@@ -27,6 +27,7 @@ import {
 import { ClassPicker, useOfficeClasses } from '../../pickers';
 import { useLayout } from '../../responsive';
 import { colors, palette, spacing, radius, type } from '../../theme';
+import { dateLabel } from '../../dash';
 
 const METHODS = ['Cash', 'Mobile Money', 'Bank'];
 const METHOD_ICON = { Cash: 'cash', 'Mobile Money': 'phone', Bank: 'wallet' };
@@ -55,10 +56,9 @@ function CanteenScreen() {
   return (
     <Screen refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => setRefreshing(false)} />}>
 
-      <Card><ClassPicker classes={classes} value={classId} onChange={setClassId} /></Card>
+      <Card><ClassPicker last classes={classes} value={classId} onChange={setClassId} /></Card>
 
-      <Card padded={false} style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-        <Tabs
+      <Tabs
           value={tab} onChange={(v) => { setTab(v); setError(null); setSaved(null); }}
           options={[
             { value: 'quick', label: 'Quick pay', icon: 'check' },
@@ -66,7 +66,6 @@ function CanteenScreen() {
             { value: 'one', label: 'One pupil', icon: 'user' },
           ]}
         />
-      </Card>
 
       {!classId ? (
         <Card>
@@ -139,7 +138,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
       const r = await api.canteenQuickPaySave(token, { classId, date, studentIds: ids, paymentMethod: method });
       setConfirm(false);
       onSaved(
-        `${r.count} pupil${r.count === 1 ? '' : 's'} marked paid for ${date} — ${money(r.total)} collected.` +
+        `${r.count} pupil${r.count === 1 ? '' : 's'} marked paid for ${dateLabel(date)}, ${money(r.total)} collected.` +
         (r.skipped ? ` ${r.skipped} were already settled and were left alone.` : '')
       );
       setPicked({});
@@ -157,7 +156,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
     try {
       const r = await api.canteenExempt(token, { classId, date, studentIds: absent, reason: 'Absent' });
       onSaved(
-        `${r.count} absent pupil${r.count === 1 ? '' : 's'} excused for ${date}.` +
+        `${r.count} absent pupil${r.count === 1 ? '' : 's'} excused for ${dateLabel(date)}.` +
         (r.skipped ? ` ${r.skipped} had already paid for the day and were left alone.` : '')
       );
       load();
@@ -207,7 +206,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
           </View>
         </View>
         {notASchoolDay ? (
-          <WarningNote message={`The school calendar has ${date} as ${data.day_label || data.day_type.replace('_', ' ')}, not a school day. Collecting for it is unusual — check the date.`} />
+          <WarningNote message={`The school calendar has ${dateLabel(date)} as ${data.day_label || data.day_type.replace('_', ' ')}, not a school day. Collecting for it is unusual, so check the date.`} />
         ) : null}
       </Card>
 
@@ -228,7 +227,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
               {ids.length} × {money(rate)} = {money(total)}
             </Text>
             <Muted style={{ marginTop: 2 }}>
-              {ids.length === 0 ? 'Nobody ticked yet.' : `That is what you should be holding for ${date}.`}
+              {ids.length === 0 ? 'Nobody ticked yet.' : `That is what you should be holding for ${dateLabel(date)}.`}
             </Muted>
           </View>
           {canCollect ? (
@@ -261,7 +260,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
       </Card>
 
       <Section
-        title={`Class roll — ${date}`} icon="list"
+        title={`Class roll, ${dateLabel(date)}`} icon="list"
         subtitle="Ticked pupils will be marked paid for this day."
       >
         {rows.length === 0 ? <Muted>Nobody matches that.</Muted> : (
@@ -301,7 +300,7 @@ function QuickPay({ token, classId, cloud, canCollect, onError, onSaved, error, 
         </>}
       >
         <KeyValue columns={2} items={[
-          { label: 'Day', value: date },
+          { label: 'Day', value: dateLabel(date) },
           { label: 'Pupils', value: ids.length },
           { label: 'Daily rate', value: money(rate) },
           { label: 'Total', value: money(total) },
@@ -355,7 +354,7 @@ function ClassSheet({ token, classId, onError, error }) {
 
       <Card><SearchField value={q} onChangeText={setQ} placeholder="Find a pupil" /></Card>
 
-      <Section title="Who owes what" icon="bowl" subtitle={sheet.date}>
+      <Section title="Who owes what" icon="bowl" subtitle={dateLabel(sheet.date)}>
         {rows.length === 0 ? <Muted>Nobody matches that.</Muted> : rows.map(s => (
           <ListRow
             key={s.id}
@@ -363,7 +362,7 @@ function ClassSheet({ token, classId, onError, error }) {
             title={s.name}
             subtitle={`${s.index_number} · ${s.unpaid_days} unpaid day${s.unpaid_days === 1 ? '' : 's'}`}
             right={
-              <Text style={{ ...type.small, fontWeight: '800', color: s.amount_owed > 0 ? colors.danger : colors.success }}>
+              <Text style={{ ...type.small, fontWeight: '700', color: s.amount_owed > 0 ? colors.danger : colors.success }}>
                 {money(s.amount_owed)}
               </Text>
             }

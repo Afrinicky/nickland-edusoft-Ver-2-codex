@@ -144,7 +144,7 @@ export default function CanteenBills() {
                           alignItems: 'center', justifyContent: 'center',
                           backgroundColor: tone.bg,
                         }}>
-                    <Text style={{ fontSize: 11, color: tone.fg }}>
+                    <Text style={{ fontSize: 12, color: tone.fg }}>
                       {new Date(d.date).getDate()}
                     </Text>
                   </View>
@@ -256,8 +256,8 @@ function SetupSheet({ term, onClose, onDone }) {
   return (
     <Sheet visible onClose={onClose} title="Set up term calendar">
       <ErrorNote message={error} />
-      <Field label="Start date" value={start} onChangeText={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="End date" value={end} onChangeText={setEnd} placeholder="YYYY-MM-DD" />
+      <Field label="Start date" value={start} onChangeText={setStart} date />
+      <Field label="End date" value={end} onChangeText={setEnd} date />
       <CheckRow label="Treat weekends (Sat/Sun) as holidays"
                 checked={excludeWeekends} onToggle={() => setExcludeWeekends(v => !v)} />
 
@@ -266,7 +266,7 @@ function SetupSheet({ term, onClose, onDone }) {
       {holidays.map((h, i) => (
         <View key={i} style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' }}>
           <View style={{ width: 150 }}>
-            <Field label={i === 0 ? 'Date' : ''} value={h.date || ''} placeholder="YYYY-MM-DD"
+            <Field label={i === 0 ? 'Date' : ''} value={h.date || ''} date
                    onChangeText={(v) => setHolidays(list =>
                      list.map((x, j) => (j === i ? { ...x, date: v } : x)))} />
           </View>

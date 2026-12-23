@@ -79,13 +79,13 @@ export default function BillsHome({ onOpen }) {
               { key: 'paid', label: 'Collected', align: 'right', width: 140,
                 render: (r) => (r.paid == null
                   ? <Muted>on the term bill</Muted>
-                  : <Text style={{ ...type.small, fontWeight: '700', color: '#15803D',
+                  : <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                                    fontVariant: ['tabular-nums'] }}>{cedis(r.paid)}</Text>) },
               { key: 'outstanding', label: 'Outstanding', align: 'right', width: 130,
                 render: (r) => (r.outstanding == null ? <Muted>—</Muted>
                   : <Text style={{
                       ...type.small, fontWeight: '700',
-                      color: (r.outstanding || 0) > 0 ? colors.danger : '#15803D',
+                      color: (r.outstanding || 0) > 0 ? colors.text : colors.muted,
                       fontVariant: ['tabular-nums'],
                     }}>{cedis(r.outstanding)}</Text>) },
               { key: 'ready', label: 'Status', width: 120,
@@ -106,7 +106,7 @@ export default function BillsHome({ onOpen }) {
             columns={[
               { key: 'short_code', label: 'Class', width: 90,
                 render: (r) => (
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>
+                  <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>
                     {r.short_code || r.name}
                   </Text>
                 ) },
@@ -115,13 +115,13 @@ export default function BillsHome({ onOpen }) {
                 render: (r) => cedis(r.billed) },
               { key: 'outstanding', label: 'Owing', align: 'right', width: 130,
                 render: (r) => (
-                  <Text style={{ ...type.small, fontWeight: '700', color: colors.danger,
+                  <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                                  fontVariant: ['tabular-nums'] }}>{cedis(r.outstanding)}</Text>
                 ) },
               { key: 'rate', label: 'Rate', width: 110, render: (r) => (
                 <View>
                   <AvgBar value={r.rate} color={collectionInk(r.rate)} />
-                  <Text style={{ ...type.small, fontSize: 11, color: colors.muted, marginTop: 2 }}>
+                  <Text style={{ ...type.small, fontSize: 12, color: colors.muted, marginTop: 2 }}>
                     {`${r.rate}%`}
                   </Text>
                 </View>
@@ -153,7 +153,7 @@ export default function BillsHome({ onOpen }) {
                 render: (r) => r.father_contact || r.mother_contact || r.guardian_contact || '—' },
               { key: 'balance', label: 'Owing', align: 'right', width: 130,
                 render: (r) => (
-                  <Text style={{ ...type.small, fontWeight: '800', color: colors.danger,
+                  <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                                  fontVariant: ['tabular-nums'] }}>{cedis(r.balance)}</Text>
                 ) },
               { key: 'days_outstanding', label: 'Days', align: 'right', width: 80 },

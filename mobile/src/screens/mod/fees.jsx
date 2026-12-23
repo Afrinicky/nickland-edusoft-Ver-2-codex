@@ -65,29 +65,19 @@ export function FeesDashboard() {
 //
 // Bills are raised three times a year. Money is taken every morning of the
 // term, and a bursar who has just opened Fees has almost always come to take
-// some. It is the first thing on the screen and it is bold, because the
-// alternative is reading four cards to find a tab.
+// some. It is the first thing on the screen, because the alternative is reading
+// four cards to find a tab.
 function TakePaymentCall({ router }) {
   const { profile } = useAuth();
+  const layout = useLayout();
   if (!can(profile, 'fees', 'create')) return null;
   return (
-    <Panel style={{ borderColor: colors.primary }}>
-      <Bar left={(
-        <View style={{ minWidth: 260, flex: 1 }}>
-          <Text style={{ ...type.heading, color: colors.text }}>Somebody at the counter?</Text>
-          <Muted>
-            School fees, books, the canteen, the bus, an extra charge — one form takes the
-            money for any of it and prints the receipt straight away.
-          </Muted>
-        </View>
-      )}
-      right={<>
-        <Button title="Take a Payment" icon="plus" size="lg" full={false}
-                onPress={() => router.push('/app/fees?tab=payments&sub=single')} />
-        <Button title="Collection day — bulk sheet" variant="outline" full={false}
-                onPress={() => router.push('/app/fees?tab=payments&sub=sheet')} />
-      </>} />
-    </Panel>
+    <Bar
+      left={<Button title="Take a payment" icon="plus" full={layout.isPhone}
+                    onPress={() => router.push('/app/fees?tab=payments&sub=single')} />}
+      right={<Button title="Bulk payment sheet" variant="outline" full={layout.isPhone}
+                     style={layout.isPhone ? { flexGrow: 1 } : null}
+                     onPress={() => router.push('/app/fees?tab=payments&sub=sheet')} />} />
   );
 }
 
@@ -153,32 +143,32 @@ function FeesFull({ d, router }) {
             : <DataTable
                 keyExtractor={(r) => String(r.id)}
                 columns={[
-                  { key: 'short_code', label: 'Class', width: 90,
+                  { key: 'short_code', label: 'Class', width: 64,
                     render: (r) => (
-                      <Text style={{ ...type.small, fontWeight: '800', color: colors.text }}>
+                      <Text style={{ ...type.small, fontWeight: '700', color: colors.text }}>
                         {r.short_code}
                       </Text>
                     ) },
-                  { key: 'student_count', label: 'Students', align: 'right', width: 90 },
-                  { key: 'total_billed', label: 'Billed', align: 'right', width: 130,
+                  { key: 'student_count', label: 'Pupils', align: 'right', width: 54 },
+                  { key: 'total_billed', label: 'Billed', align: 'right', width: 104,
                     render: (r) => ghs(r.total_billed) },
-                  { key: 'total_paid', label: 'Collected', align: 'right', width: 130,
+                  { key: 'total_paid', label: 'Collected', align: 'right', width: 104,
                     render: (r) => (
-                      <Text style={{ ...type.small, fontWeight: '700', color: '#15803D',
+                      <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                                      fontVariant: ['tabular-nums'] }}>{ghs(r.total_paid)}</Text>
                     ) },
-                  { key: 'total_outstanding', label: 'Outstanding', align: 'right', width: 130,
+                  { key: 'total_outstanding', label: 'Outstanding', align: 'right', width: 104,
                     render: (r) => (
-                      <Text style={{ ...type.small, fontWeight: '700', color: colors.danger,
+                      <Text style={{ ...type.small, fontWeight: '600', color: colors.text,
                                      fontVariant: ['tabular-nums'] }}>{ghs(r.total_outstanding)}</Text>
                     ) },
-                  { key: 'rate', label: 'Rate', width: 100, render: (r) => {
+                  { key: 'rate', label: 'Rate', width: 84, render: (r) => {
                     const pct = Number(r.total_billed) > 0
                       ? Math.round((Number(r.total_paid) / Number(r.total_billed)) * 100) : 0;
                     return (
                       <View>
                         <AvgBar value={pct} color={collectionInk(pct)} />
-                        <Text style={{ ...type.small, fontSize: 11, color: colors.muted, marginTop: 2 }}>
+                        <Text style={{ ...type.small, fontSize: 12, color: colors.muted, marginTop: 2 }}>
                           {`${pct}%`}
                         </Text>
                       </View>

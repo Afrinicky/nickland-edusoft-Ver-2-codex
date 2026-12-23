@@ -117,7 +117,7 @@ export default function Bills() {
               <ListRow key={t.id} title={t.name}
                 subtitle={[t.class_name || 'Every class', termLabel(t, 'Every term'),
                            `${t.items} line${t.items === 1 ? '' : 's'}`].join(' · ')}
-                right={<Text style={{ ...type.small, fontWeight: '800',
+                right={<Text style={{ ...type.small, fontWeight: '700',
                                       fontVariant: ['tabular-nums'] }}>{cedis(t.total)}</Text>}
                 last={i === d.templates.length - 1} />
             ))}

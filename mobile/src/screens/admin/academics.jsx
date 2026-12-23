@@ -10,7 +10,7 @@ import { View, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../../api';
 import { OfficeScreen, useOffice } from '../../office';
-import { Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, Badge, ProgressBar } from '../../ui';
+import { Card, Section, Grid, StatCard, DataTable, Muted, EmptyState, PageTitle, Badge, ProgressBar } from '../../ui';
 import {
   MetricCard, MetricRow, SectionCard, DashRow, RankRow, AvgBar, QuickAction, CardGrid,
   EmptyLine, rateInk, fullName,
@@ -55,9 +55,7 @@ export default function Academics() {
             message="Set the school's classes up first." /></Card>
         ) : (
           <>
-            <Card tone="primary">
-              <Muted>{d.term ? d.term.label : 'No term is running'}</Muted>
-            </Card>
+            <PageTitle sub={d.term ? d.term.label : 'No term is running'} />
 
             <Grid min={150}>
               <StatCard label="Classes with marks" value={`${marked.length} of ${classes.length}`}
@@ -178,14 +176,14 @@ function AcademicsFull({ d, classes, router }) {
                 columns={[
                   { key: 'class', label: 'Class', render: (r) => (
                     <Text numberOfLines={1} style={{ ...type.small, color: colors.text }}>
-                      <Text style={{ fontWeight: '800' }}>{r.short_code}</Text>
+                      <Text style={{ fontWeight: '700' }}>{r.short_code}</Text>
                       {` — ${r.class_name}`}
                     </Text>
                   ) },
                   { key: 'students_assessed', label: 'Students Assessed', align: 'right', width: 150 },
                   { key: 'class_average', label: 'Class Average', align: 'right', width: 130,
                     render: (r) => (
-                      <Text style={{ ...type.small, fontWeight: '800',
+                      <Text style={{ ...type.small, fontWeight: '700',
                                      fontVariant: ['tabular-nums'], color: rateInk(r.class_average) }}>
                         {r.class_average == null ? '—' : `${Number(r.class_average).toFixed(1)}%`}
                       </Text>

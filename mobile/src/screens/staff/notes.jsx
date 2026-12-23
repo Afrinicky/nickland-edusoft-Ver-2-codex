@@ -16,12 +16,13 @@ import { useAuth } from '../../auth';
 import { api } from '../../api';
 import {
   Screen, Card, Section, Heading, Muted, Micro, Button, Badge, Sheet, Field, TextArea,
-  Flash, InfoNote, Skeleton, EmptyState, ListRow, Fab, SegmentedControl,
+  Flash, InfoNote, Skeleton, EmptyState, ListRow, SegmentedControl,
   Grid, StatCard, KeyValue, Divider, PendingBadge, Select,
 } from '../../ui';
 import { ClassPicker, SubjectPicker, useClasses, useSubjects, todayISO } from '../../pickers';
 import { useLayout } from '../../responsive';
 import { colors, spacing, type } from '../../theme';
+import { dateLabel } from '../../dash';
 
 const STATUS_TONE = { draft: 'neutral', submitted: 'info', approved: 'success', returned: 'warning', rejected: 'danger' };
 
@@ -135,8 +136,8 @@ export default function LessonNotes() {
 
           <Section
             title="My lesson notes" icon="note"
-            action={!layout.isPhone
-              ? <Button size="sm" title="Write one" icon="plus" onPress={() => setEditing({ ...BLANK, lessonDate: todayISO() })} full={false} />
+            action={rows.length
+              ? <Button size="sm" title="Write a note" icon="plus" onPress={() => setEditing({ ...BLANK, lessonDate: todayISO() })} full={false} />
               : null}
           >
             {rows.length === 0 ? (
@@ -144,7 +145,7 @@ export default function LessonNotes() {
                 icon="note"
                 title={filter === 'all' ? 'No lesson notes yet' : `Nothing ${filter}`}
                 message="Write a note for a lesson and submit it for review when it is ready."
-                action={<Button title="Write one" icon="plus" onPress={() => setEditing({ ...BLANK, lessonDate: todayISO() })} full={false} />}
+                action={<Button title="Write a note" icon="plus" onPress={() => setEditing({ ...BLANK, lessonDate: todayISO() })} full={false} />}
               />
             ) : rows.map((n, i) => (
               <ListRow
@@ -152,7 +153,7 @@ export default function LessonNotes() {
                 icon="note"
                 iconTone={n.status === 'approved' ? 'success' : n.status === 'submitted' ? 'info' : 'primary'}
                 title={n.topic}
-                subtitle={[n.class_name, n.subject_name, n.lesson_date, n.week_number ? `Week ${n.week_number}` : null]
+                subtitle={[n.class_name, n.subject_name, n.lesson_date ? dateLabel(n.lesson_date) : null, n.week_number ? `Week ${n.week_number}` : null]
                   .filter(Boolean).join(' · ')}
                 badge={n.pending ? <PendingBadge /> : <Badge tone={STATUS_TONE[n.status] || 'neutral'} label={n.status || 'draft'} />}
                 onPress={() => setViewing(n)}
@@ -161,8 +162,6 @@ export default function LessonNotes() {
           </Section>
         </>
       )}
-
-      <Fab label="Write a note" onPress={() => setEditing({ ...BLANK, lessonDate: todayISO() })} />
 
       {/* Reading one */}
       <Sheet
@@ -228,7 +227,7 @@ export default function LessonNotes() {
 
             <View style={{ flexDirection: layout.isPhone ? 'column' : 'row', gap: spacing.md }}>
               <Field style={{ flex: 1 }} label="Lesson date" value={editing.lessonDate}
-                onChangeText={v => setEditing(e => ({ ...e, lessonDate: v }))} placeholder="YYYY-MM-DD" icon="calendar" maxLength={10} />
+                onChangeText={v => setEditing(e => ({ ...e, lessonDate: v }))} date />
               <Field style={{ flex: 1 }} label="Week" value={editing.weekNumber} keyboardType="numeric"
                 onChangeText={v => setEditing(e => ({ ...e, weekNumber: v.replace(/[^0-9]/g, '') }))} placeholder="e.g. 4" />
               <Field style={{ flex: 1 }} label="Duration (min)" value={editing.durationMinutes} keyboardType="numeric"

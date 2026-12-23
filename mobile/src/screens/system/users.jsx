@@ -152,7 +152,7 @@ export default function Users() {
         {managing ? (
           <>
             <Card tone="primary">
-              <Text style={{ ...type.body, fontWeight: '800', color: colors.text }}>{managing.full_name}</Text>
+              <Text style={{ ...type.body, fontWeight: '700', color: colors.text }}>{managing.full_name}</Text>
               <Muted>{[managing.username, managing.designation].filter(Boolean).join(' · ')}</Muted>
               {managing.sessions != null ? (
                 <Muted>{`${managing.sessions} live session${managing.sessions === 1 ? '' : 's'}`}</Muted>
